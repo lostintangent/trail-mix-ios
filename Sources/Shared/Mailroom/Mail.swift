@@ -6,11 +6,17 @@ public struct Account: Decodable, Identifiable, Sendable {
     public let address: String
     public let fromName: String?
     public let stamp: String
+    public let provider: String
 }
 
 public struct Address: Codable, Hashable, Sendable {
     public let name: String?
     public let email: String
+
+    public init(name: String? = nil, email: String) {
+        self.name = name
+        self.email = email
+    }
 
     public var displayName: String {
         guard let name, !name.isEmpty else { return email }

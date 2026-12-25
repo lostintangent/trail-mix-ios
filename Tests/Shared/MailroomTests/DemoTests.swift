@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import Mailroom
+
+#if DEBUG
+/// Only a loopback port or the fixed public demo is accepted. The client checks both providers first.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] != nil))
+func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {
+    let target = try #require(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"])
+    let client: MailroomClient
+    if target == "public" {
+        client = try await .demo()
+    } else {
+        client = try await .localDemo(port: #require(UInt16(target)))
+    }
+
+    try await client.verifyIdentity()
+    let accounts = try await client.accounts()
+    let first = try await client.inbox()
+    #expect(first.at == 0)
+    #expect(first.total >= first.items.count)
+    if let next = first.next {
+        let second = try await client.inbox(at: next)
+        #expect(second.at == next)
+        #expect(!second.items.isEmpty)
+    }
+    if let bundle = first.items.compactMap({ item -> BundleSummary? in
+        if case .bundle(let bundle) = item { return bundle }
+        return nil
+    }).first {
+        let page = try await client.bundle(bundle.id)
+        #expect(!page.items.isEmpty)
+    }
+    let row = try #require(first.items.compactMap { item -> ConversationSummary? in
+        if case .conversation(let row) = item { return row }
+        return nil
+    }.first)
+    let messages = try await client.conversation(row.id)
+    let message = try #require(messages.first)
+    _ = try await client.body(message.id)
+    let account = try #require(accounts.first { $0.id == row.account })
+
+    let save = DraftSave(input: DraftInput(
+        account: account.id, to: [Address(email: account.address)],
+        subject: "Demo retry check", markdown: "A simulated reply.", inReplyTo: message.id))
+    let draft = try await client.saveDraft(save, isAgain: false)
+    let recoveredSave = try roundTrip(save)
+    let replayedDraft = try await client.saveDraft(recoveredSave, isAgain: true)
+    #expect(draft == replayedDraft)
+
+    let press = SendPress(draft: draft, pressedAt: .now)
+    let queued = try await client.send(press)
+    let recoveredPress = try roundTrip(press)
+    let replayed = try await client.send(recoveredPress)
+    let pending = try await client.outbox()
+    let returned = try await client.cancelSend(press.id)
+    let repeatedUndo = try await client.cancelSend(press.id)
+    let afterUndo = try await client.outbox()
+    #expect(queued.id == press.id.uuidString)
+    #expect(replayed.id == queued.id)
+    #expect(queued.state == .waiting)
+    #expect(replayed.sendAt == queued.sendAt)
+    if target != "public" {
+        #expect(abs(queued.sendAt.timeIntervalSince(press.pressedAt) - 10) < 1)
+    }
+    #expect(pending.filter { $0.draft == draft }.count == 1)
+    #expect(returned == draft)
+    #expect(repeatedUndo == draft)
+    #expect(!afterUndo.contains { $0.draft == draft })
+    _ = try await client.body(draft)
+
+    // A late retry of the original press cannot undo Undo.
+    do {
+        _ = try await client.send(recoveredPress)
+        Issue.record("A cancelled press scheduled a second send.")
+    } catch MailroomError.refused {
+        // The Mailroom remembers this press was cancelled.
+    }
+}
+
+private func roundTrip<T: Codable>(_ value: T) throws -> T {
+    try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value))
+}
+
+/// Only this test’s newly generated, simulated messages may move.
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func oneSimulatedDeliveryCanBeTrashedAndRestoredByReference() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let client = try await MailroomClient.localDemo(port: port)
+    var changes = try await client.updates().makeAsyncIterator()
+    let initial = try await changes.next()
+    try #require(initial == .opened)
+    defer { withExtendedLifetime(changes) {} }
+    let accounts = try await client.accounts()
+    let account = try #require(accounts.first)
+    let folders = try await client.folders().filter { $0.account == account.id }
+    let sent = try #require(folders.first { $0.role == .sent })
+    let inbox = try #require(folders.first { $0.role == .inbox })
+    let trash = try #require(folders.first { $0.role == .trash })
+    let subject = "Demo delivery \(UUID().uuidString)"
+    let save = DraftSave(input: DraftInput(
+        account: account.id, to: [Address(email: account.address)], subject: subject, markdown: "Test delivery."))
+    let draft = try await client.saveDraft(save, isAgain: false)
+    let press = SendPress(draft: draft, pressedAt: .now)
+    _ = try await client.send(press)
+    _ = try await client.send(try roundTrip(press))
+    let deadline = ContinuousClock.now + .seconds(35)
+    var copies: [Message] = []
+    repeat {
+        try await Task.sleep(for: .seconds(1))
+        let results = try await client.search(subject)
+        guard case .conversation(let row) = results.items.first else { continue }
+        copies = try await client.conversation(row.id).filter {
+            $0.account == account.id && $0.subject == subject && ($0.path == sent.path || $0.path == inbox.path)
+        }
+    } while copies.count < 2 && ContinuousClock.now < deadline
+    try #require(copies.filter { $0.path == sent.path }.count == 1)
+    try #require(copies.filter { $0.path == inbox.path }.count == 1)
+    let moved = try await client.move(copies.map(\.id), to: .trash)
+    try #require(moved.count == 2)
+    #expect(moved.allSatisfy { $0.to.path == trash.path })
+    for move in moved {
+        let original = FolderRef(account: move.from.account, path: move.from.path)
+        let restored = try await client.move([move.to], to: original)
+        #expect(restored.count == 1)
+        #expect(restored.first?.to.path == original.path)
+    }
+}
+#endif

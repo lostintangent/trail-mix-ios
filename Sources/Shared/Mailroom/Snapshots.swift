@@ -1,0 +1,92 @@
+import Foundation
+
+public struct Page<Item: Decodable & Sendable>: Decodable, Sendable {
+    public let items: [Item]
+    public let at: Int
+    public let total: Int
+
+    public var next: Int? {
+        guard !items.isEmpty, at >= 0, at < total, items.count < total - at else { return nil }
+        return at + items.count
+    }
+}
+
+public enum InboxItem: Decodable, Sendable, Identifiable {
+    case conversation(ConversationSummary)
+    case bundle(BundleSummary)
+
+    public var id: String {
+        switch self {
+        case .conversation(let row): row.id
+        case .bundle(let row): row.id
+        }
+    }
+
+    private enum CodingKeys: CodingKey { case kind }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if try container.decodeIfPresent(String.self, forKey: .kind) == "bundle" {
+            self = .bundle(try BundleSummary(from: decoder))
+        } else {
+            self = .conversation(try ConversationSummary(from: decoder))
+        }
+    }
+}
+
+public struct BundleSummary: Decodable, Sendable, Identifiable {
+    public let id: String
+    public let account: String
+    public let repository: String
+    public let date: Date
+    public let newest: Thread
+    public let threads: Int
+    public let count: Int
+    public let unread: Int
+    public let flagged: Bool
+
+    public struct Thread: Decodable, Sendable {
+        public let title: String
+        public let kind: String
+    }
+}
+
+public struct Outgoing: Decodable, Identifiable, Sendable {
+    public enum State: String, Decodable, Sendable { case waiting, sending, accepted, failed }
+    public let id: String
+    public let draft: MessageRef
+    public let subject: String
+    public let to: [Address]
+    public let sendAt: Date
+    public let state: State
+    public let error: String?
+}
+
+public struct FolderRef: Codable, Hashable, Sendable {
+    public let account: String
+    public let path: String
+
+    public init(account: String, path: String) {
+        self.account = account
+        self.path = path
+    }
+}
+
+public enum FolderRole: String, Codable, Sendable {
+    case inbox, sent, drafts, archive, trash, junk
+}
+
+public struct MailFolder: Decodable, Identifiable, Sendable {
+    public var id: FolderRef { FolderRef(account: account, path: path) }
+    public let account: String
+    public let path: String
+    public let role: FolderRole?
+    public let name: String
+    public let unread: Int
+    public let total: Int
+}
+
+public struct Moved: Decodable, Sendable {
+    public let from: MessageRef
+    public let to: MessageRef
+}
