@@ -8,6 +8,7 @@ public struct Account: Codable, Identifiable, Sendable {
     public let stamp: String
     public let provider: String
     public let allowImagesFrom: [String]?
+    public let lightPaperFrom: [String]?
 }
 
 public struct Address: Codable, Hashable, Sendable {
@@ -59,8 +60,8 @@ public struct ConversationSummary: Codable, Identifiable, Sendable {
     public let preview: String
     public let date: Date
     public let count: Int
-    public let unread: Int
-    public let flagged: Bool
+    public package(set) var unread: Int
+    public package(set) var flagged: Bool
     public let hasAttachments: Bool
     public let avatar: String?
 

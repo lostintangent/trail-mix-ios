@@ -46,7 +46,8 @@ struct Composer: View {
                     Divider()
                 }
                 HStack {
-                    recipients("To", value: binding(\.to)).focused($focus, equals: .to)
+                    RecipientField(title: "To", text: binding(\.to), mailbox: mailbox, focused: focus == .to)
+                        .focused($focus, equals: .to)
                     if !showsCopies && draft.cc.isEmpty {
                         Button("Cc") {
                             showsCopies = true
@@ -55,9 +56,12 @@ struct Composer: View {
                         .accessibilityLabel("Add Cc")
                     }
                 }
+                .zIndex(2)
                 Divider()
                 if showsCopies || !draft.cc.isEmpty {
-                    recipients("Cc", value: binding(\.cc)).focused($focus, equals: .cc)
+                    RecipientField(title: "Cc", text: binding(\.cc), mailbox: mailbox, focused: focus == .cc)
+                        .focused($focus, equals: .cc)
+                        .zIndex(1)
                     Divider()
                 }
                 TextField("Subject", text: binding(\.subject), axis: .vertical)
@@ -162,22 +166,6 @@ struct Composer: View {
         .lineLimit(1)
         .font(.subheadline)
         .padding(.bottom, 8)
-    }
-
-    private func recipients(_ title: String, value: Binding<String>) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.secondary)
-            TextField(title, text: value, prompt: Text(""), axis: .vertical)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("recipient." + title)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .lineLimit(1...3)
-        }
-        .frame(minHeight: 46)
-
     }
 
     private func binding(_ key: ReferenceWritableKeyPath<Draft, String>) -> Binding<String> {

@@ -58,9 +58,24 @@ struct Inbox: View {
                 }
             }
             .listStyle(.plain)
+            .accessibilityIdentifier("conversationList")
+            .safeAreaInset(edge: .bottom) {
+                if let change = mailbox.undoableTrash {
+                    Button("Undo", systemImage: "arrow.uturn.backward") {
+                        withAnimation(.snappy) { mailbox.undoTrash(change) }
+                    }
+                    .accessibilityHint("Move the deleted mail back to its original folder")
+                    .accessibilityIdentifier("undoTrash")
+                    .labelStyle(.titleAndIcon)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: mailbox.undoableTrash?.id)
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
-            .accessibilityIdentifier("conversationList")
             .searchable(text: connected ? $mailbox.scope.search : .constant(""), placement: .toolbar, prompt: "Search All Mail")
             .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
@@ -89,7 +104,6 @@ struct Inbox: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .environment(avatars)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if connected && !mailbox.expired {
                 VStack(spacing: 8) {
@@ -116,6 +130,7 @@ struct Inbox: View {
         .sheet(item: $composer) { draft in
             Composer(draft: draft, mailbox: mailbox)
         }
+        .environment(avatars)
         .alert("Sign In Again", isPresented: .constant(mailbox.expired && composer == nil)) {
             Button("Close Mailbox", action: disconnect)
         } message: {
@@ -196,11 +211,10 @@ struct Inbox: View {
     }
 
     private func act(_ action: MailAction, on rows: [InboxItem]) {
-        Task {
-            if await mailbox.perform(action, on: rows) {
-                if action.role != nil, rows.contains(where: { $0.id == selected }) { closeReader() }
-                editMode = .inactive
-            }
+        withAnimation(.snappy) {
+            guard mailbox.perform(action, on: rows) else { return }
+            if action.role != nil, rows.contains(where: { $0.id == selected }) { closeReader() }
+            editMode = .inactive
         }
     }
 
@@ -210,7 +224,7 @@ struct Inbox: View {
         return Button(allChecked ? "Deselect All" : "Select All") {
             checked = allChecked ? [] : all
         }
-        .disabled(all.isEmpty || mailbox.moving)
+        .disabled(all.isEmpty)
     }
 
     @ViewBuilder
@@ -235,7 +249,7 @@ struct Inbox: View {
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            EditButton().disabled(!connected || mailbox.moving || (!editMode.isEditing && mailbox.items.isEmpty))
+            EditButton().disabled(!connected || (!editMode.isEditing && mailbox.items.isEmpty))
         }
         .axisBehavior(.horizontalOnly)
         if editMode.isEditing {
@@ -247,9 +261,7 @@ struct Inbox: View {
         }
         if editMode.isEditing {
             ToolbarItem(placement: .bottomBar) {
-                if mailbox.moving {
-                    ProgressView("Updating Mail…")
-                } else if mailbox.scope.folder == .trash && mailbox.scope.search.isEmpty {
+                if mailbox.scope.folder == .trash && mailbox.scope.search.isEmpty {
                     Button("Restore") { act(.restore, on: mailbox.items.filter { checked.contains($0.id) }) }
                         .disabled(checked.isEmpty)
                 } else {
@@ -330,7 +342,26 @@ private struct Swipes: ViewModifier {
     let apply: (MailAction, [InboxItem]) -> Void
 
     func body(content: Content) -> some View {
-        content.swipeActions(edge: .leading) {
+        content
+        .contextMenu {
+            Button(unread ? "Mark as Read" : "Mark as Unread", systemImage: unread ? "envelope.open" : "envelope") {
+                apply(.seen(unread), [row])
+            }
+            Button(flagged ? "Unflag" : "Flag", systemImage: flagged ? "flag.slash" : "flag") {
+                apply(.flagged(!flagged), [row])
+            }
+            Divider()
+            if folder == .trash {
+                Button("Restore", systemImage: "arrow.uturn.backward") { apply(.restore, [row]) }
+            } else {
+                let archived = folder == .archive
+                Button(archived ? "Move to Inbox" : "Archive", systemImage: archived ? "tray" : "archivebox") {
+                    apply(archived ? .inbox : .archive, [row])
+                }
+                Button("Trash", systemImage: "trash", role: .destructive) { apply(.trash, [row]) }
+            }
+        }
+        .swipeActions(edge: .leading) {
             Button { apply(.seen(unread), [row]) } label: {
                 Image(systemName: unread ? "envelope.open.fill" : "envelope.fill")
                     .accessibilityLabel(unread ? "Read" : "Unread")

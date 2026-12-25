@@ -98,3 +98,48 @@ struct SampleMailbox: Decodable {
     disk.clear()
     #expect(try InboxCache(at: url).page(origin: origin, member: "member") == nil)
 }
+
+@Test func changesProjectOverRefetchesAndUndoReturnsOnlyTheOriginalRows() throws {
+    let all = try SampleMailbox.load().threads.map { InboxItem.conversation($0.summary) }
+    let unreadRow = all.first(where: \.isUnread)
+    let first = try #require(unreadRow)
+    let scope = MailScope()
+    let read = MailChange(.seen(true), scope: scope, rows: [first])
+    let filtered = MailScope(unread: true)
+    #expect(read.applying(to: all, in: filtered).allSatisfy { $0.id != first.id })
+    #expect(!read.applying(to: [first], in: scope)[0].isUnread)
+    let unread = MailChange(.seen(false), scope: scope, rows: [first])
+    let updated = unread.applying(to: read.applying(to: [first], in: scope), in: scope)
+    #expect(updated[0].isUnread)
+    let trash = MailChange(.trash, scope: scope, rows: [first])
+    #expect(trash.applying(to: all.reversed(), in: scope).map(\.id) == all.reversed().filter { $0.id != first.id }.map(\.id))
+    #expect(trash.applying(to: all, in: MailScope(folder: .trash)).map(\.id) == all.map(\.id))
+    var page = MailRows()
+    page.visible = all
+    page.switchView(from: scope, to: filtered)
+    page.settle(trash, in: filtered)
+    page.switchView(from: filtered, to: scope)
+    #expect(!page.visible.contains { $0.id == first.id })
+    trash.undoRequested = true
+    page.settle(trash, in: scope)
+    #expect(Set(page.visible.map(\.id)) == Set(all.map(\.id)))
+    #expect(trash.applying(to: all, in: scope).count == all.count)
+    #expect(trash.applying(to: [], in: MailScope(account: "another")).isEmpty)
+}
+
+@Test func flagAndArchiveAreImmediateAndNeverMutateTheIncomingSnapshot() throws {
+    var summary = try #require(SampleMailbox.load().threads.first).summary
+    summary.flagged = false
+    let item = InboxItem.conversation(summary)
+    let flag = MailChange(.flagged(true), scope: MailScope(), rows: [item])
+    let flagged = flag.applying(to: [item], in: MailScope())
+    guard case .conversation(let result) = try #require(flagged.first) else { Issue.record("Expected a thread"); return }
+    #expect(result.flagged)
+    #expect(!summary.flagged)
+    let view = MailScope(folder: .flagged)
+    let unflag = MailChange(.flagged(false), scope: view, rows: flagged)
+    #expect(unflag.applying(to: flagged, in: view).isEmpty)
+    let archive = MailChange(.archive, scope: MailScope(), rows: [item])
+    #expect(archive.applying(to: flagged, in: MailScope()).isEmpty)
+    #expect(!archive.offersUndo)
+}

@@ -25,7 +25,7 @@ struct ConversationReader: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if let newest = messages.first {
                     Text(newest.subject.isEmpty ? "(No Subject)" : newest.subject)
-                        .font(.system(.largeTitle, design: .serif, weight: .bold))
+                        .font(.headline).accessibilityAddTraits(.isHeader)
                         .padding(.horizontal, 8).textSelection(.enabled)
                 }
                 if let reply {
@@ -97,7 +97,7 @@ struct ConversationReader: View {
             if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button(summary.flagged ? "Unflag" : "Flag", systemImage: summary.flagged ? "flag.fill" : "flag") {
-                        Task { _ = await mailbox.perform(.flagged(!summary.flagged), on: [row]) }
+                        mailbox.perform(.flagged(!summary.flagged), on: [row])
                     }
                     .tint(summary.flagged ? .yellow : .primary)
                     let folder = mailbox.scope.search.isEmpty ? mailbox.scope.folder : .inbox
@@ -119,11 +119,9 @@ struct ConversationReader: View {
     }
 
     private func move(_ row: InboxItem, with action: MailAction) {
-        Task {
-            guard await mailbox.perform(action, on: [row]) else { return }
-            if width == .compact { dismiss() }
-            close()
-        }
+        guard mailbox.perform(action, on: [row]) else { return }
+        if width == .compact { dismiss() }
+        close()
     }
 
     @ViewBuilder
@@ -234,6 +232,8 @@ private struct MessageContent: View {
                 if let html = content.html, !html.isEmpty {
                     HTMLMessage(client: client, message: message, content: content, html: html,
                                 allowed: account?.allowImagesFrom?.contains {
+                                    $0.caseInsensitiveCompare(message.from.email) == .orderedSame
+                                } == true, lightPaper: account?.lightPaperFrom?.contains {
                                     $0.caseInsensitiveCompare(message.from.email) == .orderedSame
                                 } == true, expired: expired)
                 } else if let text = content.text, !text.isEmpty {

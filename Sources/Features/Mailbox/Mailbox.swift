@@ -61,17 +61,19 @@ struct MailRows {
     var visible: [InboxItem] = []
     private var unfiltered: [InboxItem]?
 
+    mutating func settle(_ change: MailChange, in scope: MailScope) {
+        visible = change.applying(to: visible, in: scope)
+        if let unfiltered {
+            self.unfiltered = change.applying(to: unfiltered, in: scope.includingRead)
+        }
+    }
+
     mutating func switchView(from previous: MailScope, to current: MailScope) {
         if previous.includingRead != current.includingRead {
             self = MailRows()
         } else if current.unread {
             unfiltered = visible
-            visible = visible.filter { row in
-                switch row {
-                case .conversation(let conversation): conversation.unread > 0
-                case .bundle(let bundle): bundle.unread > 0
-                }
-            }
+            visible = visible.filter(\.isUnread)
         } else {
             visible = unfiltered ?? visible
             unfiltered = nil
@@ -96,7 +98,19 @@ final class Mailbox {
     private(set) var accounts: [Account] = []
     private(set) var folders: [MailFolder] = []
     private var rows = MailRows()
-    var items: [InboxItem] { rows.visible }
+    var changes: [MailChange] = []
+    var items: [InboxItem] {
+        changes.reduce(rows.visible) { current, change in
+            if change.finished && !change.undoRequested { return current }
+            return change.applying(to: current, in: scope)
+        }
+    }
+
+    func settle(_ change: MailChange) {
+        generation += 1
+        rows.settle(change, in: scope)
+    }
+
     private(set) var next: Int?
     private(set) var loading = true
     private(set) var failed = false
@@ -107,7 +121,6 @@ final class Mailbox {
     private var generation = 0
     var unsubscribing: Set<String> = []
     var unsubscribed: Set<String> = []
-    var moving = false
     var failure: String?
     var originals: [MessageRef: FolderRef] = [:]
 
@@ -139,7 +152,7 @@ final class Mailbox {
         generation += 1
         let request = generation
         let current = scope
-        let limit = items.count
+        let limit = rows.visible.count
         do {
             try await client.verifyIdentity()
             async let accounts = client.accounts()
@@ -158,7 +171,7 @@ final class Mailbox {
             self.rows.visible = rows.filter { seen.insert($0.id).inserted }
             next = cursor
             if current == MailScope() {
-                let page = InboxPage(accounts: listed, folders: folders, rows: Array(items.prefix(50)))
+                let page = InboxPage(accounts: listed, folders: folders, rows: Array(self.rows.visible.prefix(50)))
                 cache?.save(page, origin: client.origin, member: client.cache)
             }
             revision += 1
@@ -176,7 +189,7 @@ final class Mailbox {
         do {
             let (more, cursor) = try await page(for: current, folders: folders, at: offset)
             guard generation == request, scope == current, next == offset, !Task.isCancelled else { return }
-            var seen = Set(items.map(\.id))
+            var seen = Set(rows.visible.map(\.id))
             rows.visible += more.filter { seen.insert($0.id).inserted }
             next = cursor
         } catch {
@@ -213,6 +226,7 @@ final class Mailbox {
     func expire() {
         generation += 1
         rows = MailRows()
+        changes.removeAll()
         next = nil
         cache?.clear()
         accounts = []
@@ -261,6 +275,13 @@ final class Mailbox {
 }
 
 extension InboxItem {
+    var isUnread: Bool {
+        switch self {
+        case .conversation(let row): row.unread > 0
+        case .bundle(let bundle): bundle.unread > 0
+        }
+    }
+
     var date: Date {
         switch self {
         case .conversation(let summary): summary.date

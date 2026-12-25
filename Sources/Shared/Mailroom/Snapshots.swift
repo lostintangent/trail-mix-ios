@@ -53,8 +53,8 @@ public struct BundleSummary: Codable, Sendable, Identifiable {
     public let newest: Thread
     public let threads: Int
     public let count: Int
-    public let unread: Int
-    public let flagged: Bool
+    public package(set) var unread: Int
+    public package(set) var flagged: Bool
 
     public struct Thread: Codable, Sendable {
         public let title: String

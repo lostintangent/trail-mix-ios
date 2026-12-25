@@ -218,6 +218,65 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["All caught up"].firstMatch.exists)
     }
 
+    func testLongPressReadFlagAndArchive() async throws {
+        let app = try await openDemo()
+        let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        func choose(_ label: String) {
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            row.press(forDuration: 0.8)
+            let action = app.buttons[label].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 3))
+            action.tap()
+        }
+        choose("Mark as Read")
+        choose("Flag")
+        capture("Read and flagged")
+        choose("Mark as Unread")
+        choose("Unflag")
+        choose("Archive")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.isEnabled)
+        let menu = app.buttons["Mailboxes"].firstMatch
+        menu.tap()
+        app.buttons["Archive"].firstMatch.tap()
+        choose("Move to Inbox")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 3))
+        menu.tap()
+        app.buttons["Inbox"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        let bundle = app.descendants(matching: .any)["bundle"].firstMatch
+        bundle.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Trash"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Archive"].firstMatch.exists)
+        capture("Bundle actions")
+    }
+
+    func testLongPressAndUndoTrash() async throws {
+        let app = try await openDemo()
+        let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        let edit = app.buttons["Edit"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        row.press(forDuration: 0.8)
+        let trash = app.buttons["Trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Mark as Read"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Flag"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Archive"].firstMatch.exists)
+        capture("Long press")
+        trash.tap()
+        let undo = app.buttons["undoTrash"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertFalse(row.exists)
+        XCTAssertTrue(edit.isEnabled)
+        capture("Undo Trash")
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        XCTAssertFalse(undo.exists)
+        pullToRefresh(app)
+        XCTAssertTrue(row.exists)
+        capture("Restored to Inbox")
+    }
+
     func testFullSwipeAndReaderTrashCanBeRestored() async throws {
         let app = try await openDemo()
         let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
@@ -234,8 +293,12 @@ final class MailboxUITests: XCTestCase {
         swipe(from: 0.77, to: 0.44)
         capture("Trash and Archive")
         row.tap()
-        swipe(from: 0.93, to: 0.03)
+        swipe(from: 0.80, to: 0.01)
         XCTAssertTrue(row.waitForNonExistence(timeout: 6))
+        let undo = app.buttons["undoTrash"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.isEnabled)
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 7))
         for iteration in 1...2 {
             menu.tap()
             app.buttons["Trash"].firstMatch.tap()
@@ -355,6 +418,62 @@ final class MailboxUITests: XCTestCase {
         // The system's vertical bar describes a numeric badge as "1 item".
         XCTAssertTrue(["1 draft", "1 item"].contains(menu.value as? String ?? ""))
         return menu
+    }
+
+    private func pickPerson(_ name: String, email: String, in field: XCUIElement, app: XCUIApplication) {
+        field.tap()
+        field.typeText(name)
+        let choice = app.buttons.matching(NSPredicate(format: "identifier == 'recipientSuggestion' AND label CONTAINS %@", email)).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        capture("Complete " + name)
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
+        XCTAssertTrue((field.value as? String)?.contains(email) == true)
+    }
+
+    func testCompleteRecipients() async throws {
+        let app = try await openDemo()
+        app.buttons["Compose"].firstMatch.tap()
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        pickPerson("ada", email: "ada@example.com", in: to, app: app)
+        app.buttons["Add Cc"].firstMatch.tap()
+        let cc = app.descendants(matching: .any)["recipient.Cc"].firstMatch
+        pickPerson("priya", email: "priya@example.com", in: cc, app: app)
+        XCTAssertTrue((to.value as? String)?.contains("ada@example.com") == true)
+        capture("Completed recipients")
+    }
+
+    func testCompleteReplyRecipient() async throws {
+        let app = try await openDemo()
+        app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.tap()
+        let reply = app.buttons["Reply"].firstMatch
+        XCTAssertTrue(reply.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        reply.tap()
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        let original = try XCTUnwrap(to.value as? String)
+        to.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        to.typeText(", kwa")
+        let match = app.buttons["recipientSuggestion"].firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 6))
+        match.tap()
+        let result = try XCTUnwrap(to.value as? String)
+        XCTAssertTrue(result.contains(original))
+        XCTAssertTrue(result.contains("kwame@example.net"))
+        capture("Completed reply")
+    }
+
+    func testCompleteForwardRecipient() async throws {
+        let app = try await openDemo()
+        app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.tap()
+        let forward = app.buttons["Forward"].firstMatch
+        XCTAssertTrue(forward.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        forward.tap()
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        pickPerson("priya", email: "priya@example.com", in: to, app: app)
+        capture("Completed forward")
     }
 
     func testNewMessageSurvivesRelaunch() async throws {

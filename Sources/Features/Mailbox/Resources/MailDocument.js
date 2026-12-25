@@ -10,6 +10,17 @@ const style = ['color', 'background-color', 'font-size', 'font-weight', 'font-st
 const sources = new Map();
 const mail = document.getElementById('mail');
 
+// Use the web reader's contrast and tint rules on the sanitized declarations only.
+// Background images and sender stylesheets never cross the native reader's allowlist.
+const colors = MailColors.mailColors({
+    paper: MailColors.parseHex('#1c1c1e'),
+    ink: MailColors.parseHex('#f2f2f7'),
+    lightInk: MailColors.parseHex('#202124')
+}, () => false);
+const schemes = Array.from(template.content.querySelectorAll('meta[name="color-scheme" i],meta[name="supported-color-schemes" i]'),
+    meta => MailColors.schemeOf(meta.content));
+if (lightPaper || (schemes.includes('light') && !schemes.includes('dark'))) colors.declare('light');
+
 // Inspect the inert source before stripping styles and hidden ancestors. Never submit
 // a tracked URL to the image proxy, even if it also appears in a visible element.
 const trackers = new Set();
@@ -40,8 +51,14 @@ function copy(node, parent, depth) {
         const value = node.style.getPropertyValue(property);
         if (value && !/[\\@]|url\s*\(|var\s*\(/i.test(value)) element.style.setProperty(property, value);
     }
-    if (node.hasAttribute('bgcolor')) element.style.backgroundColor = node.getAttribute('bgcolor');
-    if (node.hasAttribute('color')) element.style.color = node.getAttribute('color');
+    for (const [attribute, property] of [['bgcolor', 'background-color'], ['color', 'color']]) {
+        const raw = node.getAttribute(attribute)?.trim();
+        if (raw && !element.style.getPropertyValue(property)) {
+            element.style.setProperty(property, /^[0-9a-f]{6}$/i.test(raw) ? '#' + raw : raw);
+        }
+    }
+    if (MailColors.schemeOf(node.style.colorScheme) === 'light') colors.declare('light');
+    if (element.style.length && colors.adapt(element.style).needsInk) element.style.color = '#202124';
     if (node.hasAttribute('align')) element.style.textAlign = node.getAttribute('align');
     if (tag === 'table') element.style.textAlign = node.style.textAlign || 'start';
     if (tag === 'td' && node.querySelector(':scope > table')) element.style.paddingInline = '10px';
@@ -71,6 +88,7 @@ function copy(node, parent, depth) {
 }
 
 for (const node of template.content.childNodes) copy(node, mail, 0);
+if (colors.paper() === 'light') document.documentElement.style.colorScheme = 'only light';
 const observer = new ResizeObserver(() => window.webkit.messageHandlers.layout.postMessage(Math.ceil(mail.getBoundingClientRect().height)));
 observer.observe(mail);
 return { sources: Array.from(sources.keys()), trackers: trackers.size };

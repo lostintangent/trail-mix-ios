@@ -39,56 +39,50 @@ enum MailAction {
 }
 
 extension Mailbox {
-    /// Resolve only the selected rows in the view the person confirmed. A new hint may reorder them.
-    func perform(_ action: MailAction, on rows: [InboxItem]) async -> Bool {
-        guard !moving, !rows.isEmpty, !expired else { return false }
-        moving = true
-        defer { moving = false }
-        let current = scope
-        let knownFolders = folders
-        do {
-            var refs: [MessageRef] = []
-            var bundles: [BundleSummary] = []
-            for row in rows {
-                switch row {
-                case .conversation(let summary):
-                    let messages = try await client.conversation(summary.id)
-                    guard messages.allSatisfy({ $0.account == summary.account && $0.conversation == summary.id })
-                    else { throw MailroomError.invalidResponse }
-                    refs += action.targets(in: messages, scope: current, folders: knownFolders)
-                case .bundle(let bundle):
-                    bundles.append(bundle)
+    func submit(_ change: MailChange, folders: [MailFolder]) async throws {
+        let action = change.action
+        let (refs, bundles) = try await resolve(action, on: change.rows, in: change.scope, folders: folders)
+        guard !expired, !change.undoRequested else { return }
+        if let flag = action.flag {
+            if !refs.isEmpty { _ = try await client.setFlags(refs, flag) }
+            for bundle in bundles where !expired { _ = try await client.setFlags(bundle, flag) }
+        } else if case .restore = action {
+            try await restore(refs)
+        } else if let role = action.role {
+            func record(_ moves: [Moved]) {
+                guard role == .trash else { return }
+                for move in moves {
+                    originals[move.to] = FolderRef(account: move.from.account, path: move.from.path)
                 }
+                change.receipts += moves
             }
-            try Task.checkCancellation()
-            guard !expired, scope == current else { return false }
-            guard !refs.isEmpty || !bundles.isEmpty else { throw MailroomError.invalidCall }
-            if let change = action.flag {
-                if !refs.isEmpty { _ = try await client.setFlags(refs, change) }
-                for bundle in bundles { _ = try await client.setFlags(bundle, change) }
-            } else if case .restore = action {
-                try await restore(refs)
-            } else if let role = action.role {
-                if !refs.isEmpty { remember(try await client.move(refs, to: role), to: role) }
-                for bundle in bundles { remember(try await client.move(bundle, to: role), to: role) }
+            if !refs.isEmpty { record(try await client.move(refs, to: role)) }
+            for bundle in bundles {
+                if change.undoRequested || expired { break }
+                record(try await client.move(bundle, to: role))
             }
-            await refresh()
-            return true
-        } catch {
-            if isSessionFailure(error) { expire() }
-            else if !Task.isCancelled {
-                failure = "Couldn’t finish updating mail. Check the refreshed list before trying again."
-                await refresh()
-            }
-            return false
         }
     }
 
-    private func remember(_ moves: [Moved], to role: FolderRole) {
-        guard role == .trash else { return }
-        for move in moves {
-            originals[move.to] = FolderRef(account: move.from.account, path: move.from.path)
+    /// Resolve only the selected rows in the view the person confirmed. A new hint may reorder them.
+    private func resolve(_ action: MailAction, on rows: [InboxItem], in current: MailScope, folders knownFolders: [MailFolder])
+        async throws -> (refs: [MessageRef], bundles: [BundleSummary]) {
+        var refs: [MessageRef] = []
+        var bundles: [BundleSummary] = []
+        for row in rows {
+            switch row {
+            case .conversation(let summary):
+                let messages = try await client.conversation(summary.id)
+                guard messages.allSatisfy({ $0.account == summary.account && $0.conversation == summary.id })
+                else { throw MailroomError.invalidResponse }
+                refs += action.targets(in: messages, scope: current, folders: knownFolders)
+            case .bundle(let bundle):
+                bundles.append(bundle)
+            }
         }
+        try Task.checkCancellation()
+        guard !refs.isEmpty || !bundles.isEmpty else { throw MailroomError.invalidCall }
+        return (refs, bundles)
     }
 
     private func restore(_ refs: [MessageRef]) async throws {

@@ -84,6 +84,10 @@ public struct MailroomClient: Sendable {
         try await ask(transport.request("accounts"))
     }
 
+    public func people(_ typed: String) async throws -> [Address] {
+        try await ask(transport.request("people", typed))
+    }
+
     public func folders() async throws -> [MailFolder] {
         try await ask(transport.request("folders"))
     }
