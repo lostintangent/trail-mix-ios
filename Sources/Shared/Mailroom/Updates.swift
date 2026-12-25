@@ -34,13 +34,17 @@ public enum MailroomUpdate: Equatable, Sendable {
 }
 
 extension Transport {
-    func updates() throws -> AsyncThrowingStream<MailroomUpdate, Error> {
+    func updates(access: AccessGrant?) async throws -> AsyncThrowingStream<MailroomUpdate, Error> {
         var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false)
         parts?.scheme = origin.scheme == "https" ? "wss" : "ws"
         parts?.path = "/updates"
         guard let url = parts?.url else { throw MailroomError.invalidOrigin }
         var request = URLRequest(url: url)
         request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+        if let access {
+            let token = try await access.token()
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        }
         let socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 65_536
         return AsyncThrowingStream { stream in

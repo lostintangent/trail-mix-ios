@@ -5,18 +5,19 @@ import SwiftUI
 struct ConversationRow: View {
     let row: ConversationSummary
     let account: Account
-    let mailbox: Mailbox
-    let hasDraft: Bool
+    let unread: Bool
+    let flagged: Bool
+    let showStamp: Bool
+    var dateOffset: TimeInterval = 0
+    var hasDraft = false
+    var samplePictures = false
     @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var unread: Bool { mailbox.unread.contains(row.id) }
-    private var flagged: Bool { mailbox.flagged.contains(row.id) }
 
     var body: some View {
         let contact = row.correspondent(for: account)
         HStack(alignment: .top, spacing: 12) {
             if let contact, !typeSize.isAccessibilitySize {
-                Correspondent(address: contact, stamp: mailbox.accountID == nil ? account : nil)
+                Correspondent(address: contact, stamp: showStamp ? account : nil, samplePictures: samplePictures)
                     .padding(.top, 2)
                     .overlay(alignment: .leading) {
                         if unread {
@@ -39,7 +40,7 @@ struct ConversationRow: View {
                     if row.hasAttachments {
                         Image(systemName: "paperclip").foregroundStyle(.secondary).font(.caption)
                     }
-                    MailDate(date: row.date.addingTimeInterval(mailbox.dateOffset))
+                    MailDate(date: row.date.addingTimeInterval(dateOffset))
                 }
                 HStack(spacing: 5) {
                     if hasDraft {

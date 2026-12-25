@@ -129,7 +129,7 @@ struct Reader: View {
     }
 }
 
-private struct MessageText: View {
+struct MessageText: View {
     let text: String
     @State private var quoted = false
 

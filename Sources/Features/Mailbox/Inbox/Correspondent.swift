@@ -18,6 +18,7 @@ extension Account {
 struct Correspondent: View {
     let address: Address
     var stamp: Account?
+    var samplePictures = true
     @ScaledMetric private var diameter = 44
 
     private var portrait: String? {
@@ -38,7 +39,7 @@ struct Correspondent: View {
 
     var body: some View {
         Group {
-            if let portrait {
+            if samplePictures, let portrait {
                 Image(portrait, bundle: .module)
                     .resizable()
                     .scaledToFill()

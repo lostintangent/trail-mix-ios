@@ -1,6 +1,7 @@
 import Foundation
 
 public enum MailroomError: Error, Equatable, Sendable {
+    case authorizationDenied, readOnly
     case invalidCall, invalidOrigin, invalidResponse
     case signInRequired, accessNotConfigured, sessionChanged, notDemo
     case refused(String)
@@ -19,9 +20,8 @@ final class Transport: Sendable {
     let origin: URL
     let session: URLSession
 
-    init(origin: URL) {
+    init(origin: URL, configuration: URLSessionConfiguration = .ephemeral) {
         self.origin = origin
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -48,7 +48,21 @@ final class Transport: Sendable {
         return request
     }
 
-    func answer<Result: Decodable>(_ request: URLRequest) async throws -> Result {
+    func answer<Result: Decodable>(_ request: URLRequest, access: AccessGrant? = nil) async throws -> Result {
+        guard let access else { return try await perform(request) }
+        var authorized = request
+        let token = try await access.token()
+        authorized.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        do {
+            return try await perform(authorized)
+        } catch MailroomError.signInRequired {
+            let renewed = try await access.token(rejected: token)
+            authorized.setValue("Bearer " + renewed, forHTTPHeaderField: "Authorization")
+            return try await perform(authorized)
+        }
+    }
+
+    private func perform<Result: Decodable>(_ request: URLRequest) async throws -> Result {
         try Task.checkCancellation()
         let data: Data
         let response: URLResponse

@@ -4,11 +4,55 @@ import XCTest
 final class MailboxUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch() -> XCUIApplication {
+    private func launch(demo: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "mx.trl.TrailMix")
         app.launchArguments = ["-TestDraftStore", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if demo { app.launchArguments += ["-TestDemoPort", "5732"] }
         app.launch()
         return app
+    }
+
+    func testReadOnlyDemo() async throws {
+        let health = URL(string: "http://localhost:5732/health")!
+        let response = try? await URLSession.shared.data(from: health)
+        try XCTSkipUnless(response?.0.contains(Data("development".utf8)) == true, "Run the local demo on port 5732.")
+        let app = launch(demo: true)
+        let menu = app.buttons["Mailboxes"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        app.buttons["Connect to Trail Mix"].firstMatch.tap()
+        let demo = app.buttons["Try the Demo"].firstMatch
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Sign In"].firstMatch.exists)
+        capture("Connect")
+        demo.tap()
+        let row = app.descendants(matching: .any)["connectedConversation"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Compose"].exists)
+        XCTAssertFalse(app.buttons["Edit"].exists)
+        capture("Connected inbox")
+        row.tap()
+        let body = app.staticTexts["connectedBody"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Reply"].exists)
+        XCTAssertFalse(app.buttons["Archive"].exists)
+        capture("Connected reader")
+        let back = app.buttons["BackButton"].firstMatch
+        if back.exists { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        let bundle = app.descendants(matching: .any)["bundle"].firstMatch
+        XCTAssertTrue(bundle.waitForExistence(timeout: 4))
+        bundle.tap()
+        let leave = app.buttons["leaveBundle"].firstMatch
+        XCTAssertTrue(leave.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        capture("Repository")
+        leave.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Close Demo"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Compose"].waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
     }
 
     func testEditTrashesAndRestoresOnlyCheckedConversations() {

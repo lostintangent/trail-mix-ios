@@ -6,13 +6,21 @@ import SwiftUI
 public struct MailboxView: View {
     @State private var mailbox: Mailbox?
     @State private var failed = false
+    @State private var connecting = false
+    @State private var connection: MailroomClient?
 
     public init() {}
 
     public var body: some View {
         Group {
-            if let mailbox {
-                Inbox(mailbox: mailbox)
+            if let connection {
+                ConnectedInbox(client: connection) {
+                    self.connection = nil
+                    Task { await connection.signOut() }
+                }
+                .id(connection.cache)
+            } else if let mailbox {
+                Inbox(mailbox: mailbox) { connecting = true }
             } else if failed {
                 ContentUnavailableView("Couldn’t Open Sample Mail", systemImage: "tray")
             } else {
@@ -23,11 +31,18 @@ public struct MailboxView: View {
                     }
             }
         }
+        .sheet(isPresented: $connecting) {
+            ConnectMailbox { client in
+                connecting = false
+                connection = client
+            }
+        }
     }
 }
 
 private struct Inbox: View {
     @Bindable var mailbox: Mailbox
+    let connect: () -> Void
     @Query(Draft.matching(origin: "sample", cache: "demo")) private var drafts: [Draft]
     @State private var composer: Draft?
     @State private var selection: Destination?
@@ -142,8 +157,10 @@ private struct Inbox: View {
     @ViewBuilder
     private func conversation(_ thread: SampleConversation, account: Account) -> some View {
         let row = ConversationRow(
-            row: thread.summary, account: account, mailbox: mailbox,
-            hasDraft: existingReply(in: thread) != nil)
+            row: thread.summary, account: account,
+            unread: mailbox.unread.contains(thread.id), flagged: mailbox.flagged.contains(thread.id),
+            showStamp: mailbox.accountID == nil, dateOffset: mailbox.dateOffset,
+            hasDraft: existingReply(in: thread) != nil, samplePictures: true)
         Group {
             if editMode.isEditing {
                 row.tag(Destination.conversation(thread.id))
@@ -250,6 +267,8 @@ private struct Inbox: View {
 
     private var mailboxMenu: some View {
         Menu("Mailboxes", systemImage: "tray.2") {
+            Button("Connect to Trail Mix", systemImage: "person.crop.circle.badge.plus", action: connect)
+            Divider()
             Picker("Mailbox", selection: $mailbox.folder) {
                 ForEach(Mailbox.Folder.allCases) { folder in
                     Label(folder.rawValue, systemImage: folder.symbol).tag(folder)

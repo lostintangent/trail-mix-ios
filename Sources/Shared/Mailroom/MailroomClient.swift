@@ -1,11 +1,13 @@
 import Foundation
 
-/// A connection belongs to one Mailroom. Only the public demo and a local demo are enabled so far.
+/// A connection belongs to one Mailroom. Personal connections allow only queries.
 public struct MailroomClient: Sendable {
     public let origin: URL
     public let cache: String
     private let transport: Transport
     private let visitor: Bool
+    private let access: AccessGrant?
+    public var isPersonal: Bool { access != nil }
 
     private struct Device: Decodable {
         let cache: String
@@ -17,12 +19,29 @@ public struct MailroomClient: Sendable {
     }
 
     #if DEBUG
-    static func localDemo(port: UInt16) async throws -> Self {
+    public static func localDemo(port: UInt16) async throws -> Self {
         try await Self(origin: URL(string: "http://localhost:\(port)")!, visitor: false)
     }
     #endif
 
+    init(personal access: AccessGrant) async throws {
+        self.access = access
+        origin = access.service.origin
+        visitor = false
+        let transport = access.service.transport
+        self.transport = transport
+        let device: Device = try await transport.answer(transport.request("thisDevice"), access: access)
+        guard !device.cache.isEmpty, device.visitor == nil else { throw MailroomError.invalidResponse }
+        cache = device.cache
+    }
+
+    public func signOut() async {
+        await access?.signOut()
+        transport.session.invalidateAndCancel()
+    }
+
     private init(origin: URL, visitor: Bool) async throws {
+        access = nil
         self.origin = origin
         self.visitor = visitor
         let transport = Transport(origin: origin)
@@ -44,7 +63,7 @@ public struct MailroomClient: Sendable {
 
     private func ask<Result: Decodable>(_ request: URLRequest) async throws -> Result {
         guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
-        return try await transport.answer(request)
+        return try await transport.answer(request, access: access)
     }
 
     /// Check before resuming a saved operation. A new visitor or an erase means a different mailbox.
@@ -57,7 +76,7 @@ public struct MailroomClient: Sendable {
 
     public func updates() async throws -> AsyncThrowingStream<MailroomUpdate, Error> {
         try await verifyIdentity()
-        return try transport.updates()
+        return try await transport.updates(access: access)
     }
 
     public func accounts() async throws -> [Account] {
@@ -100,29 +119,34 @@ public struct MailroomClient: Sendable {
         try await ask(transport.request("outbox"))
     }
 
-    public func move(_ messages: [MessageRef], to role: FolderRole) async throws -> [Moved] {
+    private func verifyDemoWrite() async throws {
+        guard !isPersonal else { throw MailroomError.readOnly }
         try await verifyIdentity()
+    }
+
+    public func move(_ messages: [MessageRef], to role: FolderRole) async throws -> [Moved] {
+        try await verifyDemoWrite()
         return try await ask(transport.request("move", messages, role))
     }
 
     public func move(_ messages: [MessageRef], to folder: FolderRef) async throws -> [Moved] {
-        try await verifyIdentity()
+        try await verifyDemoWrite()
         return try await ask(transport.request("move", messages, folder))
     }
 
     public func saveDraft(_ save: DraftSave, isAgain: Bool) async throws -> MessageRef {
-        try await verifyIdentity()
+        try await verifyDemoWrite()
         return try await ask(transport.request("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain))
     }
 
     public func send(_ press: SendPress) async throws -> Outgoing {
-        try await verifyIdentity()
+        try await verifyDemoWrite()
         return try await ask(transport.request(
             "send", press.draft, press.scheduledFor?.ISO8601Format(), press.waited(at: .now), press.id.uuidString))
     }
 
     public func cancelSend(_ id: UUID) async throws -> MessageRef? {
-        try await verifyIdentity()
+        try await verifyDemoWrite()
         return try await ask(transport.request("cancelSend", id.uuidString))
     }
 }
