@@ -88,6 +88,8 @@ private struct Inbox: View {
                 }
             }
             .listStyle(.plain)
+            // Selection and swipe backgrounds should stop at the Duo cover’s side rail.
+            .mask { Rectangle().ignoresSafeArea(edges: width == .compact ? .vertical : .all) }
             .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 400)
             .onChange(of: mailbox.folder) { open(nil) }
             .onChange(of: mailbox.accountID) { open(nil) }
@@ -103,6 +105,7 @@ private struct Inbox: View {
             .navigationTitle(mailbox.folder.rawValue)
             .accessibilityIdentifier("conversationList")
             .navigationSubtitle(subtitle)
+            .toolbarTitleDisplayMode(.inline)
             .searchable(text: $mailbox.search, placement: .toolbar, prompt: "Search Mail")
             .toolbar { listToolbar }
             .environment(\.editMode, $editMode)

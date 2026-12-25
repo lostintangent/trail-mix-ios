@@ -18,6 +18,11 @@ final class MailboxUITests: XCTestCase {
         let quarter = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
         let invoice = app.descendants(matching: .any)["conversation.Invoice for October"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        let title = app.navigationBars.staticTexts["Inbox"].firstMatch
+        capture("Inbox toolbar")
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertLessThan(edit.frame.maxX, title.frame.minX)
+        XCTAssertTrue(edit.frame.minY...edit.frame.maxY ~= title.frame.midY)
         edit.tap()
         let trash = app.buttons["Trash"].firstMatch
         XCTAssertTrue(trash.waitForExistence(timeout: 4))
