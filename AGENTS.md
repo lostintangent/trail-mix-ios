@@ -1,6 +1,6 @@
 # Trail Mix for iPhone
 
-Keep this a native iPhone app. Prefer system navigation, controls, materials, typography, gestures and accessibility. Account stamps identify mailboxes. Reserve the airmail stripe for a message leaving the mailbox.
+Design for standard iPhones and both postures of iPhone Duo. Keep selection and the active composer above the adaptive navigation columns. Verify the cover and open display as well as a standard phone. Prefer system navigation, controls, materials, typography, gestures and accessibility. Account stamps identify mailboxes. Reserve the airmail stripe for a message leaving the mailbox.
 
 ## Mail safety
 
@@ -17,3 +17,19 @@ Use Xcode 27.3, Swift 6 and an iOS 27.2 minimum. If Command Line Tools are selec
 The root package follows GistPad. Shared modules in `Sources/Shared` do not import features. Features in `Sources/Features` own their UI and state. Match folder names to Swift modules and mirror them under `Tests`. Use Swift Testing for logic and XCUITest for the small set of flows that need the running app. Run `swift test` from the root.
 
 The [sample mailbox](Sources/Features/Mailbox/Sample) uses the demo provider’s stories, illustrations and files at [a28daa2](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Its threads hold the summary, messages newest first and corresponding text bodies. Only the sample shifts dates for display.
+
+## Build and verify
+
+Open `TrailMix.xcworkspace`, which includes the root package and `TrailMix.xcodeproj`. Use `xcrun xcodeproj` for project changes. The app target in `Sources/App` owns its icon, signing and SwiftData container. `Tests/UI` uses a fresh on-disk store for each test so a relaunch sees just that test’s edits.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift test
+xcodebuild -workspace TrailMix.xcworkspace -scheme TrailMix \
+  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+  -derivedDataPath DerivedData -parallel-testing-enabled NO test
+```
+
+Run the UI suite in both appearances across a standard iPhone and Duo. Select the cover or open display in Device Hub before testing. Check that opening and folding the Duo keeps the conversation and the current reply. Changing a framebuffer’s power state does not change posture.
+
+For a direct development install, use the same workspace and scheme with `-configuration Release -destination 'generic/platform=iOS' -derivedDataPath DerivedData -allowProvisioningUpdates build`. Install `DerivedData/Build/Products/Release-iphoneos/TrailMix.app` with `xcrun devicectl device install app --device "$DEVICE_ID"` and verify the bundle version on the paired device. Keep device identifiers and provisioning material out of source control.

@@ -1,7 +1,13 @@
 # Trail Mix for iPhone
 
-A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-mix), the mail client you host yourself.
+A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-mix), the mail client you host yourself. Built in SwiftUI for iOS 27.2 and later, including iPhone Duo.
 
-This first build uses sample mail from Trail Mix’s demo provider. It keeps unfinished messages on the device. It has no connection to a personal mailbox and sends nothing.
+This development build uses two sample accounts from Trail Mix’s demo provider. Search both inboxes, open a thread, preview a photo or PDF, and start a reply. Drafts stay on this iPhone, even if the app closes while you type. Other sample changes, including flags and archive, reset on launch.
 
-The Swift package builds with Xcode 27.3. Run `swift test` to check the Mailroom types, inbox, and draft recovery. See [AGENTS.md](AGENTS.md) for the project layout and mail safety rules.
+Personal sign-in and sending are still to come. The sample makes no network requests.
+
+## Run
+
+Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select an iPhone simulator. No server or credentials are needed.
+
+Run `swift test` to check the Mailroom types, inbox and draft store. Use Product → Test in Xcode for the iPhone flows, including terminating and relaunching the app mid-reply. See [AGENTS.md](AGENTS.md) for project conventions and mail safety.
