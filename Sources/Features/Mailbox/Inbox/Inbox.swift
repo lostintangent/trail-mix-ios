@@ -42,19 +42,9 @@ struct Inbox: View {
         }
     }
 
-    private var showDraftRow: Bool {
-        !editMode.isEditing && !drafts.isEmpty && mailbox.scope.folder == .inbox &&
-            mailbox.scope.bundle == nil && mailbox.scope.search.isEmpty
-    }
-
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
             List(selection: selection) {
-                if showDraftRow {
-                    Button("Drafts", systemImage: "doc") { showingDrafts = true }
-                        .badge(drafts.count)
-                        .accessibilityIdentifier("localDrafts")
-                }
                 ForEach(mailbox.items) { row in
                     item(row).listRowInsets(.vertical, 9)
                 }
@@ -67,7 +57,7 @@ struct Inbox: View {
             }
             .listStyle(.plain)
             .scrollBounceBehavior(.always, axes: .vertical)
-            .overlay { if mailbox.items.isEmpty && !showDraftRow { emptyState.allowsHitTesting(false) } }
+            .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
             .accessibilityIdentifier("conversationList")
             .navigationTitle(mailbox.scope.title)
             .navigationSubtitle(mailbox.subtitle)
@@ -155,7 +145,8 @@ struct Inbox: View {
         case .conversation(let summary):
             if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
                 let label = ConversationRow(row: summary, account: account, unread: summary.unread > 0,
-                    flagged: summary.flagged, showStamp: mailbox.scope.account == nil, client: mailbox.client,
+                    flagged: summary.flagged, showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
+                    client: mailbox.client,
                     hasDraft: existingReply(summary.id) != nil)
                 Group {
                     if editMode.isEditing {
@@ -200,8 +191,9 @@ struct Inbox: View {
 
     private var selectAll: some View {
         let all = Set(mailbox.items.map(\.id))
-        return Button(checked == all ? "Deselect All" : "Select All") {
-            checked = checked == all ? [] : all
+        let allChecked = !all.isEmpty && checked == all
+        return Button(allChecked ? "Deselect All" : "Select All") {
+            checked = allChecked ? [] : all
         }
         .disabled(all.isEmpty || mailbox.moving)
     }
@@ -277,10 +269,13 @@ struct Inbox: View {
                 EditButton().disabled(mailbox.moving || (!editMode.isEditing && mailbox.items.isEmpty))
             }
             .axisBehavior(.horizontalOnly)
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if editMode.isEditing { selectAll } else { listControls }
+            if editMode.isEditing {
+                ToolbarItem(placement: .topBarTrailing) { selectAll }
+                    .axisBehavior(.horizontalOnly)
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) { listControls }
+                    .axisBehavior(.verticalPreferred)
             }
-            .axisBehavior(.verticalPreferred)
         }
         if editMode.isEditing {
             ToolbarItem(placement: .bottomBar) {
@@ -317,25 +312,51 @@ struct Inbox: View {
     }
 
     private var mailboxMenu: some View {
-        Menu("Mailboxes", systemImage: "tray.2") {
+        let count = drafts.count
+        return Menu {
             Picker("Mailbox", selection: Binding(get: { mailbox.scope.folder }, set: { folder in
                 mailbox.scope = MailScope(account: folder == .flagged ? nil : mailbox.scope.account, folder: folder)
             })) {
                 ForEach(Folder.allCases) { folder in Label(folder.rawValue, systemImage: folder.symbol).tag(folder) }
             }
-            Picker("Account", selection: Binding(get: { mailbox.scope.account }, set: { id in
-                mailbox.scope = MailScope(account: id, folder: mailbox.scope.folder == .flagged ? .inbox : mailbox.scope.folder)
-            })) {
-                Text("All Accounts").tag(String?.none)
-                ForEach(mailbox.accounts) { account in
-                    Label(account.name, systemImage: "circle.fill").tint(account.color).tag(Optional(account.id))
+            if mailbox.accounts.count > 1 {
+                Picker("Account", selection: Binding(get: { mailbox.scope.account }, set: { id in
+                    mailbox.scope = MailScope(account: id, folder: mailbox.scope.folder == .flagged ? .inbox : mailbox.scope.folder)
+                })) {
+                    Text("All Accounts").tag(String?.none)
+                    ForEach(mailbox.accounts) { account in
+                        Label(account.name, systemImage: "circle.fill").tint(account.color).tag(Optional(account.id))
+                    }
                 }
             }
-            Button("Drafts", systemImage: "doc") { showingDrafts = true }
+            Button(count == 0 ? "Drafts" : "Drafts (\(count))", systemImage: "doc") { showingDrafts = true }
+                .accessibilityIdentifier("Drafts")
             Divider()
             Button("Sign Out",
                    systemImage: "rectangle.portrait.and.arrow.right", action: disconnect)
+        } label: {
+            Label {
+                Text("Mailboxes")
+            } icon: {
+                Image(systemName: "tray.2")
+                    .overlay(alignment: .topTrailing) {
+                        // The rail draws the native badge. The safe-area header needs its own.
+                        if !hasRail && count > 0 {
+                            Text(count > 99 ? "99+" : String(count))
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 4)
+                                .frame(minWidth: 17, minHeight: 17)
+                                .background(.red, in: .capsule)
+                                .fixedSize()
+                                .offset(x: 7, y: -6)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
         }
+        .badge(hasRail ? count : 0)
+        .accessibilityValue(count == 0 ? "" : count == 1 ? "1 draft" : "\(count) drafts")
     }
 
     @ViewBuilder

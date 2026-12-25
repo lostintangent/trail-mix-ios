@@ -10,13 +10,13 @@ Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address 
 
 ## Read and organize mail
 
-Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. Swipe to change read status, flag or archive. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
+Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. In a combined mailbox the color on each avatar identifies the account. A blue dot to the left marks unread mail. Swipe to change read status, flag or archive. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
 
 The reader shows plain text and a safe subset of HTML. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
 
 ## Write and send
 
-Choose **Compose**, **Reply**, or **Mailboxes → Drafts**. Type addresses separated by commas. Every edit stays on this iPhone, isolated by deployment and Mailroom. **Close → Save Draft** also files a copy in the account’s Drafts folder. The phone’s Drafts list shows messages started here. It does not import drafts written on other devices.
+Choose **Compose**, **Reply**, or **Mailboxes → Drafts**. Type addresses separated by commas. Every edit stays on this iPhone, isolated by deployment and Mailroom. **Close → Save Draft** also files a copy in the account’s Drafts folder. The badge on **Mailboxes** counts the drafts you can reopen on this phone under **Drafts**. It does not import drafts written on other devices.
 
 Tap the blue **↑** to send. Review the From, To and Cc fields first. **Undo Send** returns the message to the composer during the first ten seconds from the tap. Check **Mailboxes → Sent** for the filed copy. If the mail server refuses delivery, **Review → Return to Draft** brings back the original message.
 

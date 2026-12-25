@@ -81,6 +81,25 @@ final class MailboxUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Edit"].exists)
     }
 
+    func testSelectAllStaysBesideTitle() async throws {
+        let app = try await openDemo()
+        app.buttons["Edit"].firstMatch.tap()
+        let title = app.staticTexts["Inbox"].firstMatch
+        let trash = app.buttons["Trash"].firstMatch
+        for label in ["Select All", "Deselect All"] {
+            let button = app.buttons[label].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 4))
+            capture(label)
+            XCTAssertGreaterThan(button.frame.minX, title.frame.maxX)
+            XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX)
+            XCTAssertTrue(button.frame.minY...button.frame.maxY ~= title.frame.midY)
+            XCTAssertEqual(trash.isEnabled, label == "Deselect All")
+            button.tap()
+        }
+        XCTAssertTrue(app.buttons["Select All"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(trash.isEnabled)
+    }
+
     func testEditTrashesAndRestoresOnlyCheckedConversations() async throws {
         let app = try await openDemo()
         let edit = app.buttons["Edit"].firstMatch
@@ -136,6 +155,9 @@ final class MailboxUITests: XCTestCase {
         let menu = app.buttons["Mailboxes"].firstMatch
         menu.tap()
         app.buttons["Work"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Work"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        capture("One account")
         menu.tap()
         app.buttons["Trash"].firstMatch.tap()
         let empty = app.staticTexts["No Messages"].firstMatch
@@ -191,8 +213,17 @@ final class MailboxUITests: XCTestCase {
         capture("Photo")
     }
 
+    private func mailboxesWithOneDraft(_ app: XCUIApplication) -> XCUIElement {
+        let menu = app.buttons["Mailboxes"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        // The system's vertical bar describes a numeric badge as "1 item".
+        XCTAssertTrue(["1 draft", "1 item"].contains(menu.value as? String ?? ""))
+        return menu
+    }
+
     func testNewMessageSurvivesRelaunch() async throws {
         let app = try await openDemo()
+        XCTAssertEqual(app.buttons["Mailboxes"].firstMatch.value as? String ?? "", "")
         let compose = app.buttons["Compose"]
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
         compose.tap()
@@ -207,9 +238,14 @@ final class MailboxUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 16))
         XCTAssertFalse(app.buttons["Sign In"].exists)
-        let drafts = app.descendants(matching: .any)["localDrafts"].firstMatch
-        XCTAssertTrue(drafts.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Drafts"].firstMatch.exists)
         pullToRefresh(app)
+        capture("Draft badge")
+        mailboxesWithOneDraft(app).tap()
+        let drafts = app.buttons["Drafts"].firstMatch
+        XCTAssertTrue(drafts.waitForExistence(timeout: 5))
+        capture("Drafts menu")
+        XCTAssertEqual(drafts.label, "Drafts (1)")
         drafts.tap()
         let saved = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Saturday plans")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
@@ -286,12 +322,12 @@ final class MailboxUITests: XCTestCase {
         writeMessage(app, subject: "On the phone")
         app.buttons["Close"].firstMatch.tap()
         app.buttons["saveDraft"].firstMatch.tap()
-        let drafts = app.descendants(matching: .any)["localDrafts"].firstMatch
-        XCTAssertTrue(drafts.waitForExistence(timeout: 10))
+        let menu = mailboxesWithOneDraft(app)
         app.terminate()
         app.launch()
-        XCTAssertTrue(drafts.waitForExistence(timeout: 12))
-        drafts.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        menu.tap()
+        app.buttons["Drafts"].firstMatch.tap()
         let saved = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "On the phone")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         saved.tap()

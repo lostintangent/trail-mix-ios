@@ -39,6 +39,10 @@ struct MailScope: Equatable {
         return repository ?? folder.rawValue
     }
 
+    func showsAccountStamps(accountCount: Int) -> Bool {
+        accountCount > 1 && (account == nil || !search.isEmpty)
+    }
+
     func includes(_ folder: MailFolder) -> Bool {
         if !search.isEmpty { return folder.role != .sent && folder.role != .drafts }
         return folder.role == self.folder.role && (account == nil || folder.account == account)
@@ -69,6 +73,7 @@ final class Mailbox {
     }
 
     var subtitle: String {
+        if accounts.count == 1, let account = accounts.first { return account.name }
         guard scope.search.isEmpty, let id = scope.account else { return "All Accounts" }
         return accounts.first { $0.id == id }?.name ?? "All Accounts"
     }
