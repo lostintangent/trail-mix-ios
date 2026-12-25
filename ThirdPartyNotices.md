@@ -1,6 +1,6 @@
 # Trail Mix demo fixtures
 
-The sample messages, images and attachments in `Sources/Features/Mailbox/Sample` come from [Trail Mix](https://github.com/lostintangent/trail-mix).
+The sample messages, images and attachments in `Sources/Features/Mailbox/Sample` and the test-only [notification fixture](https://github.com/lostintangent/trail-mix/blob/55bea7583ad19b96945ae08ec9dcbb9ac9424a53/tests/push-interop.json) come from [Trail Mix](https://github.com/lostintangent/trail-mix).
 
 MIT License
 
