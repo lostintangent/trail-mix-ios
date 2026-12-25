@@ -431,6 +431,32 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue((field.value as? String)?.contains(email) == true)
     }
 
+    func testRecipientListScrollsAboveKeyboard() async throws {
+        let app = try await openDemo()
+        app.buttons["Compose"].firstMatch.tap()
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        to.tap()
+        to.typeText("example")
+        let choices = app.buttons.matching(identifier: "recipientSuggestion")
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertGreaterThan(choices.count, 2)
+        capture("People")
+        let list = app.scrollViews["recipientSuggestions"].firstMatch
+        XCTAssertTrue(list.exists)
+        XCTAssertGreaterThanOrEqual(list.frame.minY, to.frame.maxY)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(list.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        }
+        list.swipeUp()
+        let last = choices.matching(NSPredicate(format: "label CONTAINS %@", "hana@example.org")).firstMatch
+        XCTAssertTrue(last.exists)
+        XCTAssertTrue(list.frame.contains(CGPoint(x: last.frame.midX, y: last.frame.midY)))
+        last.tap()
+        XCTAssertTrue(choices.firstMatch.waitForNonExistence(timeout: 4))
+        XCTAssertTrue((to.value as? String)?.contains("hana@example.org") == true)
+    }
+
     func testCompleteRecipients() async throws {
         let app = try await openDemo()
         app.buttons["Compose"].firstMatch.tap()

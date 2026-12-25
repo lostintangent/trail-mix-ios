@@ -45,6 +45,10 @@ public final class Draft {
         try context.save()
     }
 
+    func belongs(to client: MailroomClient) -> Bool {
+        origin == client.origin.absoluteString && cache == client.cache
+    }
+
     static func matching(origin: String, cache: String) -> FetchDescriptor<Draft> {
         FetchDescriptor(
             predicate: #Predicate { $0.origin == origin && $0.cache == cache },

@@ -11,7 +11,7 @@ private func exampleService() throws -> OAuthService {
         registrationEndpoint: issuer.appending(path: "register"), tokenEndpoint: issuer.appending(path: "token"),
         revocationEndpoint: issuer.appending(path: "revoke"))
     try endpoints.validate(issuer: issuer)
-    return OAuthService(origin: origin, endpoints: endpoints, clientID: "example", transport: Transport(origin: origin))
+    return OAuthService(endpoints: endpoints, clientID: "example", transport: Transport(origin: origin))
 }
 
 @Test func signInStaysOnTheChosenDeploymentAndIssuer() throws {
@@ -152,7 +152,7 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     let old = OAuthService.Tokens(
         tokenType: "bearer", resource: origin, expiresIn: 900, accessToken: "stale", refreshToken: "test-refresh")
     let client = try await MailroomClient(personal: AccessGrant(service: service, tokens: old))
-    #expect(client.isPersonal)
+    #expect(transport.session.configuration.httpCookieStorage == nil)
     try await client.verifyIdentity()
     #expect(try await client.accounts().isEmpty)
     let ref = MessageRef(account: "a", path: "example", uidValidity: 2, uid: 1)

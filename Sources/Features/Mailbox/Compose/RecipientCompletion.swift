@@ -2,7 +2,7 @@ import Foundation
 import Mailroom
 
 /// The unfinished address at the caret. Other addresses, including invalid ones, stay editable.
-struct RecipientCompletion: Equatable {
+struct RecipientCompletion: Hashable {
     let query: String
     private let before: String
     private let after: String
@@ -16,32 +16,17 @@ struct RecipientCompletion: Equatable {
 
     init?(_ text: String, at caret: String.Index? = nil) {
         let caret = caret ?? text.endIndex
-        var start = text.startIndex
-        var end = text.endIndex
-        var quoted = false
-        var angled = false
-        var escaped = false
-        for index in text.indices {
-            let c = text[index]
-            if escaped { escaped = false }
-            else if quoted && c == "\\" { escaped = true }
-            else if c == "\"" && !angled { quoted.toggle() }
-            else if !quoted && c == "<" { angled = true }
-            else if !quoted && c == ">" { angled = false }
-            else if !quoted && !angled && (c == "," || c == ";" || c.isNewline) {
-                if index >= caret { end = index; break }
-                start = text.index(after: index)
-            }
-        }
-        let part = text[start..<end]
+        guard let fields = try? Address.fields(in: text),
+              let part = fields.first(where: { $0.startIndex <= caret && caret <= $0.endIndex }) else { return nil }
         query = part.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.contains(where: { $0.isLetter || $0.isNumber }),
               !query.contains("<"), !query.contains(">") else { return nil }
-        before = String(text[..<start]) + part.prefix(while: \.isWhitespace)
-        after = String(text[end...])
-        let previous = (try? Address.list(String(text[..<start]))) ?? []
-        let following = (try? Address.list(String(after.dropFirst()))) ?? []
-        existing = Set((previous + following).map { $0.email.lowercased() })
+        before = String(text[..<part.startIndex]) + part.prefix(while: \.isWhitespace)
+        after = String(text[part.endIndex...])
+        existing = Set(fields.compactMap { field in
+            guard field.startIndex != part.startIndex else { return nil }
+            return try? Address(parsing: field).email.lowercased()
+        })
     }
 
     /// Keep Mailroom order. A completion must insert exactly the one address the person picked.

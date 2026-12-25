@@ -23,8 +23,12 @@ final class Transport: Sendable {
     let origin: URL
     let session: URLSession
 
-    init(origin: URL, configuration: URLSessionConfiguration = .ephemeral) {
+    init(origin: URL, configuration: URLSessionConfiguration = .ephemeral, visitor: Bool = false) {
         self.origin = origin
+        if !visitor {
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+        }
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -36,10 +40,12 @@ final class Transport: Sendable {
         session.invalidateAndCancel()
     }
 
+    #if DEBUG
     var hasVisitorCookie: Bool {
         let cookies = session.configuration.httpCookieStorage?.cookies(for: origin) ?? []
         return cookies.contains { $0.name == "__Host-visitor" && $0.isSecure && !$0.value.isEmpty }
     }
+    #endif
 
     func request<each Value: Encodable>(_ name: String, _ values: repeat each Value) throws -> URLRequest {
         var request = URLRequest(url: origin.appending(path: "api").appending(path: name))

@@ -5,22 +5,22 @@ import SwiftUI
 public struct MailboxView: View {
     private let cache: InboxCache?
     @State private var mailbox: Mailbox?
-    @State private var restoring = true
-    @State private var unavailable = false
-    @State private var signingOut = false
+    // A saved page can be visible during either opening or recovery.
+    private enum Phase { case opening, ready, offline, signingOut }
+    @State private var phase = Phase.opening
     @State private var storageError = false
 
     public init(cache: InboxCache? = nil) { self.cache = cache }
 
     public var body: some View {
         Group {
-            if signingOut {
+            if phase == .signingOut {
                 ProgressView("Signing Out…")
             } else if let mailbox {
-                Inbox(mailbox: mailbox, connected: !restoring && !unavailable, disconnect: signOut)
+                Inbox(mailbox: mailbox, connected: phase == .ready, disconnect: signOut)
                     .id(mailbox.client.cache)
                     .safeAreaInset(edge: .bottom) {
-                        if unavailable && !restoring {
+                        if phase == .offline {
                             HStack {
                                 Label("Saved Inbox", systemImage: "wifi.exclamationmark")
                                 Spacer()
@@ -31,9 +31,9 @@ public struct MailboxView: View {
                             .background(.regularMaterial)
                         }
                     }
-            } else if restoring {
+            } else if phase == .opening {
                 ProgressView("Opening Mail…")
-            } else if unavailable {
+            } else if phase == .offline {
                 ContentUnavailableView {
                     Label("Couldn’t Open Mail", systemImage: "wifi.exclamationmark")
                 } description: {
@@ -43,8 +43,8 @@ public struct MailboxView: View {
                 ConnectMailbox { mailbox = Mailbox(client: $0, cache: cache) }
             }
         }
-        .task(id: restoring) {
-            if restoring { await restore() }
+        .task(id: phase) {
+            if phase == .opening { await restore() }
         }
         .alert("Couldn’t Sign Out", isPresented: $storageError) {
             Button("OK", role: .cancel) {}
@@ -55,14 +55,14 @@ public struct MailboxView: View {
 
     @ViewBuilder
     private var recovery: some View {
-        Button("Try Again") { restoring = true }
+        Button("Try Again") { phase = .opening }
         Button("Sign Out", role: .destructive, action: signOut)
     }
 
     private func signOut() {
-        signingOut = true
+        let previous = phase
+        phase = .signingOut
         Task {
-            defer { signingOut = false }
             do {
                 if let mailbox {
                     try await mailbox.client.signOut()
@@ -72,8 +72,11 @@ public struct MailboxView: View {
                     cache?.clear()
                 }
                 self.mailbox = nil
-                unavailable = false
-            } catch { storageError = true }
+                phase = .ready
+            } catch {
+                phase = previous
+                storageError = true
+            }
         }
     }
 
@@ -85,23 +88,18 @@ public struct MailboxView: View {
             }
             try Task.checkCancellation()
             if let client {
-                if mailbox == nil { mailbox = Mailbox(client: client, cache: cache) }
+                mailbox = mailbox ?? Mailbox(client: client, cache: cache)
             } else {
-                mailbox = nil
                 cache?.clear()
+                mailbox = nil
             }
-            unavailable = false
         } catch {
             guard !Task.isCancelled else { return }
-            if isSessionFailure(error) {
-                cache?.clear()
-                mailbox = nil
-                unavailable = false
-            } else {
-                unavailable = true
-            }
+            guard isSessionFailure(error) else { phase = .offline; return }
+            cache?.clear()
+            mailbox = nil
         }
-        restoring = false
+        phase = .ready
     }
 }
 #endif

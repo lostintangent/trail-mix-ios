@@ -12,10 +12,7 @@ public struct SignIn: Sendable {
 
     public static func start(at address: String) async throws -> Self {
         let origin = try deployment(address)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        let service = try await OAuthService.discover(through: Transport(origin: origin, configuration: configuration))
+        let service = try await OAuthService.discover(through: Transport(origin: origin))
         return try Self(service: service)
     }
 

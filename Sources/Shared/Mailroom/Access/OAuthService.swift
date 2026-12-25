@@ -1,7 +1,7 @@
 import Foundation
 
 struct OAuthService: Sendable {
-    let origin: URL
+    var origin: URL { transport.origin }
     let endpoints: Endpoints
     let clientID: String
     let transport: Transport
@@ -81,7 +81,7 @@ struct OAuthService: Sendable {
             clientID = registered.clientId
             UserDefaults.standard.set(clientID, forKey: key)
         }
-        return Self(origin: origin, endpoints: endpoints, clientID: clientID, transport: transport)
+        return Self(endpoints: endpoints, clientID: clientID, transport: transport)
     }
 
     static func metadataURL(challenge: String, origin: URL) throws -> URL {

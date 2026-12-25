@@ -26,11 +26,11 @@ func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {
 
     try await client.verifyIdentity()
     let accounts = try await client.accounts()
-    let first = try await client.inbox()
+    let first = try await client.conversations()
     #expect(first.at == 0)
     #expect(first.total >= first.items.count)
     if let next = first.next {
-        let second = try await client.inbox(at: next)
+        let second = try await client.conversations(at: next)
         #expect(second.at == next)
         #expect(!second.items.isEmpty)
     }

@@ -28,8 +28,8 @@ private let origin = URL(string: "https://mail.example")!
 }
 
 @Test func demoSessionsShareNeitherCookiesNorCache() throws {
-    let one = Transport(origin: origin)
-    let two = Transport(origin: origin)
+    let one = Transport(origin: origin, visitor: true)
+    let two = Transport(origin: origin, visitor: true)
     #expect(one.session.configuration.urlCache == nil)
     #expect(one.session.configuration.urlCredentialStorage == nil)
     let cookie = try #require(HTTPCookie(properties: [
@@ -72,9 +72,8 @@ private let origin = URL(string: "https://mail.example")!
 }
 
 @Test func aHintOnlyNamesWhatToRefetch() {
-    let folder = FolderRef(account: "a", path: "Projects/Inbox")
     let hint = #"{"changed":"conversations","folder":{"account":"a","path":"Projects/Inbox"}}"#
-    #expect(MailroomUpdate(message: Data(hint.utf8)) == .conversations(folder: folder))
+    #expect(MailroomUpdate(message: Data(hint.utf8)) == .mail)
     #expect(MailroomUpdate(message: Data(#"{"changed":"everything"}"#.utf8)) == .everything)
     #expect(MailroomUpdate(message: Data(#"{"changed":"conversations"}"#.utf8)) == nil)
     #expect(MailroomUpdate(message: Data(#"{"changed":"opened"}"#.utf8)) == nil)

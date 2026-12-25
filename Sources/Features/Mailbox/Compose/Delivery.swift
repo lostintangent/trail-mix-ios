@@ -6,24 +6,16 @@ import SwiftData
 /// One operation per draft. Undo replaces the operation, so a late Send response can't win.
 @Observable
 final class Delivery {
-    private(set) var waiting = false
-    private(set) var failure: String?
-    private(set) var storageFailed = false
+    enum Status: Equatable {
+        case working, waiting, failed(String), unconfirmed
+    }
+
+    private(set) var status = Status.working
 
     func follow(_ draft: Draft, in mailbox: Mailbox, reopen: (Draft) -> Void) async {
-        guard let snapshot = draft.handoff, draft.origin == mailbox.client.origin.absoluteString,
-              draft.cache == mailbox.client.cache, !mailbox.expired else { return }
-        let work: Handoff
-        do {
-            guard let current = try draft.operation() else { return }
-            work = current
-        } catch {
-            storageFailed = true
-            return
-        }
-        waiting = false
-        failure = nil
-        storageFailed = false
+        guard let snapshot = draft.handoff, draft.belongs(to: mailbox.client), !mailbox.expired else { return }
+        guard let work = try? draft.operation() else { status = .unconfirmed; return }
+        status = .working
         var failures = 0
         let client = mailbox.client
         func current() -> Bool {
@@ -69,7 +61,6 @@ final class Delivery {
                     if case .watch(_, let expected) = work, outgoing.draft != expected {
                         throw MailroomError.invalidResponse
                     }
-                    waiting = false
                     if outgoing.state == .accepted {
                         context.delete(draft)
                         do { try context.save() }
@@ -81,51 +72,46 @@ final class Delivery {
                         try draft.record(.watch(press, outgoing.draft), reference: outgoing.draft)
                         return
                     }
-                    failure = outgoing.state == .failed ? outgoing.error ?? "The mail server refused the message." : nil
                     failures = 0
-                    // Hints refresh this view too. A lost hint must never leave a sent draft here.
-                    let seconds = outgoing.sendAt.timeIntervalSinceNow
-                    let interval = failure == nil ? min(30, max(1, seconds)) : 30
+                    if outgoing.state == .failed {
+                        status = .failed(outgoing.error ?? "The mail server refused the message.")
+                    } else {
+                        status = .working
+                    }
+                    // A lost hint must never leave a sent draft here.
+                    let interval = outgoing.state == .failed ? 30 : min(30, max(1, outgoing.sendAt.timeIntervalSinceNow))
                     try await Task.sleep(for: .seconds(interval))
                 }
             } catch {
                 guard current() else { return }
                 if isSessionFailure(error) { mailbox.expire(); return }
-                if let error = error as? MailroomError {
-                    if let delay = error.retryDelay(afterFailures: failures + 1) {
-                        failures += 1
-                        waiting = true
-                        do { try await Task.sleep(for: delay) } catch { return }
-                        continue
-                    }
-                    if case .refused(let reason) = error {
-                        do {
-                            if case .undo(let press) = work {
-                                // A refused Undo says nothing about a Send still in flight.
-                                try draft.record(.send(press), reference: draft.reference)
-                                mailbox.failure = reason
-                            } else {
-                                try draft.record(nil, reference: draft.reference, problem: reason)
-                                reopen(draft)
-                            }
-                        } catch { storageFailed = true }
-                        return
-                    }
-                    if error == .invalidCall || error == .invalidOrigin {
-                        do {
-                            if case .undo(let press) = work {
-                                try draft.record(.send(press), reference: draft.reference)
-                            } else {
-                                try draft.record(nil, reference: draft.reference, problem: "Trail Mix refused the request. Check the message and server.")
-                                reopen(draft)
-                            }
-                        } catch { storageFailed = true }
-                        return
-                    }
+                if let delay = (error as? MailroomError)?.retryDelay(afterFailures: failures + 1) {
+                    failures += 1
+                    status = .waiting
+                    do { try await Task.sleep(for: delay) } catch { return }
+                    continue
                 }
-                // A malformed success or a local write failure might follow a real send.
-                // Keep the same request for recovery. Never make an editable second copy.
-                storageFailed = true
+                let reason: String
+                switch error {
+                case MailroomError.refused(let message): reason = message
+                case MailroomError.invalidCall, MailroomError.invalidOrigin:
+                    reason = "Trail Mix refused the request. Check the message and server."
+                default:
+                    // A malformed answer or failed local write can follow a real send.
+                    // Preserve the original request. Never make an editable second copy.
+                    status = .unconfirmed
+                    return
+                }
+                do {
+                    if case .undo(let press) = work {
+                        // A refused Undo says nothing about a Send still in flight.
+                        try draft.record(.send(press), reference: draft.reference)
+                        mailbox.failure = reason
+                    } else {
+                        try draft.record(nil, reference: draft.reference, problem: reason)
+                        reopen(draft)
+                    }
+                } catch { status = .unconfirmed }
                 return
             }
         }

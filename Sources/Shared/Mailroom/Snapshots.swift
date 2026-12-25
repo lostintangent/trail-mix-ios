@@ -52,13 +52,11 @@ public struct BundleSummary: Codable, Sendable, Identifiable {
     public let date: Date
     public let newest: Thread
     public let threads: Int
-    public let count: Int
     public package(set) var unread: Int
     public package(set) var flagged: Bool
 
     public struct Thread: Codable, Sendable {
         public let title: String
-        public let kind: String
     }
 }
 
@@ -66,8 +64,6 @@ public struct Outgoing: Decodable, Identifiable, Sendable {
     public enum State: String, Decodable, Sendable { case waiting, sending, accepted, failed }
     public let id: String
     public let draft: MessageRef
-    public let subject: String
-    public let to: [Address]
     public let sendAt: Date
     public let state: State
     public let error: String?
@@ -92,9 +88,6 @@ public struct MailFolder: Codable, Identifiable, Sendable {
     public let account: String
     public let path: String
     public let role: FolderRole?
-    public let name: String
-    public let unread: Int
-    public let total: Int
 }
 
 public struct Moved: Decodable, Sendable {

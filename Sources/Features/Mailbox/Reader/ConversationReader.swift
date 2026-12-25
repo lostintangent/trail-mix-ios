@@ -6,7 +6,6 @@ struct ConversationReader: View {
     let mailbox: Mailbox
     private var client: MailroomClient { mailbox.client }
     let id: String
-    let revision: Int
     let reply: Draft?
     let compose: (Message, Bool, [Address]) -> Void
     let forward: (Message, MessageBody) -> Void
@@ -17,8 +16,7 @@ struct ConversationReader: View {
     @State private var messages: [Message] = []
     @State private var bodies: [MessageRef: MessageBody] = [:]
     @State private var expanded: Set<MessageRef> = []
-    @State private var loading = true
-    @State private var failed = false
+    @State private var loadState = MailLoad.loading
 
     var body: some View {
         ScrollView {
@@ -33,9 +31,10 @@ struct ConversationReader: View {
                         .padding(.horizontal, 8)
                 }
                 ForEach(messages) { message in
-                    let open = message.id == messages.first?.id || expanded.contains(message.id)
+                    let newest = message.id == messages.first?.id
+                    let open = newest || expanded.contains(message.id)
                     VStack(alignment: .leading, spacing: 16) {
-                        if message.id == messages.first?.id {
+                        if newest {
                             header(message, open: true)
                         } else {
                             Button {
@@ -48,14 +47,8 @@ struct ConversationReader: View {
                             .buttonStyle(.plain)
                         }
                         if open {
-                            if let offer = bodies[message.id]?.unsubscribe, URL(string: offer)?.scheme == "https" {
-                                UnsubscribeButton(mailbox: mailbox, message: message.id, offer: offer)
-                            }
-                            MessageContent(
-                                client: client, message: message,
-                                account: mailbox.accounts.first { $0.id == message.account },
-                                expired: mailbox.expire, loaded: { bodies[message.id] = $0 })
-                            if message.id != messages.first?.id {
+                            MessageContent(mailbox: mailbox, message: message, content: $bodies[message.id])
+                            if !newest {
                                 HStack(spacing: 24) { responses(to: message) }
                                     .labelStyle(.iconOnly).controlSize(.large)
                                     .disabled(bodies[message.id] == nil)
@@ -76,8 +69,8 @@ struct ConversationReader: View {
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if messages.isEmpty {
-                if loading { ProgressView() }
-                else if failed {
+                if loadState == .loading { ProgressView() }
+                else if loadState == .failed {
                     ContentUnavailableView {
                         Label("Couldn’t Open Conversation", systemImage: "envelope")
                     } actions: {
@@ -96,16 +89,14 @@ struct ConversationReader: View {
             }
             if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button(summary.flagged ? "Unflag" : "Flag", systemImage: summary.flagged ? "flag.fill" : "flag") {
-                        mailbox.perform(.flagged(!summary.flagged), on: [row])
+                    let flag = MailAction.mark(.flagged(!summary.flagged))
+                    Button(flag.label.title, systemImage: summary.flagged ? "flag.fill" : "flag") {
+                        mailbox.perform(flag, on: [row])
                     }
                     .tint(summary.flagged ? .yellow : .primary)
-                    let folder = mailbox.scope.search.isEmpty ? mailbox.scope.folder : .inbox
-                    Button(folder == .trash ? "Restore" : folder == .archive ? "Inbox" : "Archive",
-                           systemImage: folder == .trash ? "arrow.uturn.backward" : folder == .archive ? "tray" : "archivebox") {
-                        let action: MailAction = folder == .trash ? .restore : folder == .archive ? .inbox : .archive
-                        move(row, with: action)
-                    }
+                    let folder = mailbox.scope.actionFolder
+                    let moveAction = folder.moveAction
+                    Button(moveAction.label.title, systemImage: moveAction.label.symbol) { move(row, with: moveAction) }
                     if folder != .trash {
                         Button("Trash", systemImage: "trash", role: .destructive) {
                             move(row, with: .trash)
@@ -114,7 +105,7 @@ struct ConversationReader: View {
                 }
             }
         }
-        .task(id: revision) { await load() }
+        .task(id: mailbox.revision) { await load() }
         .refreshable { await load() }
     }
 
@@ -145,15 +136,14 @@ struct ConversationReader: View {
             try Task.checkCancellation()
             // Saving a reply adds a copy to the conversation. It belongs in the composer.
             let drafts = Set(mailbox.folders.filter { $0.role == .drafts }.map(\.id))
-            messages = result.filter { !drafts.contains(FolderRef(account: $0.account, path: $0.path)) }
+            messages = result.filter { !drafts.contains($0.id.folder) }
                 .sorted { $0.date > $1.date }
-            failed = false
+            loadState = .ready
         } catch {
             if Task.isCancelled { return }
             if isSessionFailure(error) { mailbox.expire() }
-            failed = true
+            loadState = .failed
         }
-        loading = false
     }
 
     private func header(_ message: Message, open: Bool) -> some View {
@@ -188,22 +178,21 @@ private struct UnsubscribeButton: View {
 
     var body: some View {
         Group {
-            if mailbox.unsubscribed.contains(offer) {
-                Label("Unsubscribed", systemImage: "checkmark").foregroundStyle(.secondary)
-            } else if mailbox.unsubscribing.contains(offer) {
-                ProgressView("Unsubscribing…")
-            } else {
+            switch mailbox.unsubscribe[offer] {
+            case .done: Label("Unsubscribed", systemImage: "checkmark").foregroundStyle(.secondary)
+            case .pending: ProgressView("Unsubscribing…")
+            case nil:
                 Button("Unsubscribe", systemImage: "envelope.badge.minus") {
-                    guard mailbox.unsubscribing.insert(offer).inserted else { return }
+                    guard mailbox.unsubscribe[offer] == nil else { return }
+                    mailbox.unsubscribe[offer] = .pending
                     Task {
-                        defer { mailbox.unsubscribing.remove(offer) }
                         do {
                             try await mailbox.client.unsubscribe(message)
-                            mailbox.unsubscribed.insert(offer)
-                        } catch MailroomError.refused(let reason) {
-                            refusal = reason
+                            mailbox.unsubscribe[offer] = .done
                         } catch {
+                            mailbox.unsubscribe[offer] = nil
                             if isSessionFailure(error) { mailbox.expire() }
+                            else if case MailroomError.refused(let reason) = error { refusal = reason }
                             else { refusal = "Check your connection and try again." }
                         }
                     }
@@ -218,24 +207,22 @@ private struct UnsubscribeButton: View {
 }
 
 private struct MessageContent: View {
-    let client: MailroomClient
+    let mailbox: Mailbox
     let message: Message
-    let account: Account?
-    let expired: () -> Void
-    let loaded: (MessageBody) -> Void
-    @State private var content: MessageBody?
+    @Binding var content: MessageBody?
     @State private var failed = false
 
     var body: some View {
         Group {
             if let content {
+                if let offer = content.unsubscribe, URL(string: offer)?.scheme == "https" {
+                    UnsubscribeButton(mailbox: mailbox, message: message.id, offer: offer)
+                }
                 if let html = content.html, !html.isEmpty {
-                    HTMLMessage(client: client, message: message, content: content, html: html,
-                                allowed: account?.allowImagesFrom?.contains {
-                                    $0.caseInsensitiveCompare(message.from.email) == .orderedSame
-                                } == true, lightPaper: account?.lightPaperFrom?.contains {
-                                    $0.caseInsensitiveCompare(message.from.email) == .orderedSame
-                                } == true, expired: expired)
+                    let account = mailbox.accounts.first { $0.id == message.account }
+                    HTMLMessage(client: mailbox.client, message: message, content: content, html: html,
+                                allowed: listed(in: account?.allowImagesFrom),
+                                lightPaper: listed(in: account?.lightPaperFrom), expired: mailbox.expire)
                 } else if let text = content.text, !text.isEmpty {
                     MessageText(text: text)
                 } else {
@@ -243,7 +230,7 @@ private struct MessageContent: View {
                     Text("Only a preview is available for this message.").foregroundStyle(.secondary).font(.footnote)
                 }
                 ForEach(content.attachments) { file in
-                    AttachmentButton(client: client, message: message.id, file: file, expired: expired)
+                    AttachmentButton(client: mailbox.client, message: message.id, file: file, expired: mailbox.expire)
                 }
             } else if failed {
                 Button("Reload Message", systemImage: "arrow.clockwise") { Task { await load() } }
@@ -255,16 +242,19 @@ private struct MessageContent: View {
         .task(id: message.id) { await load() }
     }
 
+    private func listed(in senders: [String]?) -> Bool {
+        senders?.contains { $0.caseInsensitiveCompare(message.from.email) == .orderedSame } == true
+    }
+
     private func load() async {
         guard content == nil else { return }
         failed = false
         do {
-            let body = try await client.body(message.id)
+            let body = try await mailbox.client.body(message.id)
             try Task.checkCancellation()
             content = body
-            loaded(body)
         } catch {
-            if isSessionFailure(error) { expired() }
+            if isSessionFailure(error) { mailbox.expire() }
             if !Task.isCancelled { failed = true }
         }
     }

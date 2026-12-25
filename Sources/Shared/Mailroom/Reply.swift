@@ -20,38 +20,46 @@ extension Message {
 }
 
 extension Address {
-    /// Never silently drop a recipient. Accept plain addresses or display names with angle addresses.
-    public static func list(_ text: String) throws -> [Address] {
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
-        var parts: [String] = []
-        var item = ""
+    /// Completion and submission must agree on which commas belong to a display name.
+    package static func fields(in text: String) throws -> [Substring] {
         var quoted = false
-        for character in text {
-            if character == "\"" { quoted.toggle() }
-            if !quoted && (character == "," || character == ";") {
-                parts.append(item)
-                item = ""
-            } else {
-                item.append(character)
-            }
+        var escaped = false
+        var angled = false
+        let fields = text.split(omittingEmptySubsequences: false) { c in
+            if escaped { escaped = false }
+            else if quoted && c == "\\" { escaped = true }
+            else if !angled && c == "\"" { quoted.toggle() }
+            else if !quoted && c == "<" { angled = true }
+            else if !quoted && c == ">" { angled = false }
+            else if !quoted && !angled { return c == "," || c == ";" || c.isNewline }
+            return false
         }
-        guard !quoted else { throw MailroomError.invalidCall }
-        if !item.trimmingCharacters(in: .whitespaces).isEmpty { parts.append(item) }
-        return try parts.map { part in
-            let value = part.trimmingCharacters(in: .whitespaces)
-            var email = value
-            var name: String?
-            if let opening = value.firstIndex(of: "<"), value.last == ">" {
-                let prefix = String(value[..<opening]).trimmingCharacters(in: .whitespaces)
-                guard !prefix.contains(where: { "<>@".contains($0) || $0.isNewline }) else {
-                    throw MailroomError.invalidCall
-                }
-                name = prefix.isEmpty ? nil : prefix.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-                email = String(value[value.index(after: opening)...].dropLast())
+        guard !quoted, !angled else { throw MailroomError.invalidCall }
+        return fields
+    }
+
+    /// Allow a trailing separator. Never silently drop a malformed recipient.
+    public static func list(_ text: String) throws -> [Address] {
+        guard !text.contains(where: \.isNewline) else { throw MailroomError.invalidCall }
+        var parts = try fields(in: text)
+        if parts.last?.allSatisfy(\.isWhitespace) == true { parts.removeLast() }
+        return try parts.map(Address.init(parsing:))
+    }
+
+    package init(parsing part: Substring) throws {
+        let value = part.trimmingCharacters(in: .whitespaces)
+        var email = value
+        var name: String?
+        if let opening = value.firstIndex(of: "<"), value.last == ">" {
+            let prefix = String(value[..<opening]).trimmingCharacters(in: .whitespaces)
+            guard !prefix.contains(where: { "<>@".contains($0) || $0.isNewline }) else {
+                throw MailroomError.invalidCall
             }
-            guard email.utf8.count <= 320, email.wholeMatch(of: /^[^\s@<>,;"]+@[^\s@<>,;"]+$/) != nil,
-                  email.rangeOfCharacter(from: .controlCharacters) == nil else { throw MailroomError.invalidCall }
-            return Address(name: name, email: email)
+            name = prefix.isEmpty ? nil : prefix.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            email = String(value[value.index(after: opening)...].dropLast())
         }
+        guard email.utf8.count <= 320, email.wholeMatch(of: /^[^\s@<>,;"]+@[^\s@<>,;"]+$/) != nil,
+              email.rangeOfCharacter(from: .controlCharacters) == nil else { throw MailroomError.invalidCall }
+        self.init(name: name, email: email)
     }
 }

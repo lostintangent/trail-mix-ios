@@ -4,7 +4,6 @@ public struct Account: Codable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let address: String
-    public let fromName: String?
     public let stamp: String
     public let provider: String
     public let allowImagesFrom: [String]?
@@ -28,6 +27,7 @@ public struct Address: Codable, Hashable, Sendable {
 
 /// A UID only identifies a message within one incarnation of one folder.
 public struct MessageRef: Codable, Hashable, Sendable {
+    public var folder: FolderRef { FolderRef(account: account, path: path) }
     public let account: String
     public let path: String
     public let uidValidity: UInt32
@@ -47,7 +47,6 @@ public struct Message: Decodable, Identifiable, Sendable {
     public let subject: String
     public let date: Date
     public let preview: String
-    public let verified: Bool
     public let avatar: String?
 }
 
@@ -101,13 +100,7 @@ public struct MessageBody: Decodable, Sendable {
 extension JSONDecoder {
     public static func mailroom() -> JSONDecoder {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let value = try decoder.singleValueContainer().decode(String.self)
-            if let date = try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
-                return date
-            }
-            return try Date(value, strategy: .iso8601)
-        }
+        decoder.dateDecodingStrategy = .iso8601
         return decoder
     }
 }

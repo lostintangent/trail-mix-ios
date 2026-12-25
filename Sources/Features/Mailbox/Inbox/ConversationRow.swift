@@ -5,8 +5,6 @@ import SwiftUI
 struct ConversationRow: View {
     let row: ConversationSummary
     let account: Account
-    let unread: Bool
-    let flagged: Bool
     let showStamp: Bool
     let client: MailroomClient?
     var hasDraft = false
@@ -14,6 +12,7 @@ struct ConversationRow: View {
 
     var body: some View {
         let contact = row.correspondent(for: account)
+        let unread = row.unread > 0
         HStack(alignment: .top, spacing: 12) {
             if let contact, !typeSize.isAccessibilitySize {
                 Correspondent(address: contact, stamp: showStamp ? account : nil, client: client, avatar: row.avatar)
@@ -33,7 +32,7 @@ struct ConversationRow: View {
                         .font(.headline)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     Spacer(minLength: 2)
-                    if flagged {
+                    if row.flagged {
                         Image(systemName: "flag.fill").foregroundStyle(.yellow).font(.caption)
                     }
                     if row.hasAttachments {
@@ -66,7 +65,7 @@ struct ConversationRow: View {
         .padding(.leading, typeSize.isAccessibilitySize ? 0 : 9)
         .padding(.vertical, 1)
         .accessibilityElement(children: .combine)
-        .accessibilityValue([unread ? "Unread" : nil, flagged ? "Flagged" : nil, account.name].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([unread ? "Unread" : nil, row.flagged ? "Flagged" : nil, account.name].compactMap { $0 }.joined(separator: ", "))
     }
 }
 #endif

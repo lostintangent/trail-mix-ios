@@ -15,6 +15,17 @@ extension Account {
     }
 }
 
+extension Address {
+    var initials: some View {
+        let names = displayName.split(separator: " ")
+        let letters = [names.first, names.count > 1 ? names.last : nil]
+            .compactMap { $0?.prefix(1) }.joined().uppercased()
+        return Circle().fill(Color.gray.gradient)
+            .overlay { Text(letters).fontWeight(.medium).foregroundStyle(.white) }
+            .accessibilityHidden(true)
+    }
+}
+
 struct Correspondent: View {
     let address: Address
     var stamp: Account?
@@ -24,12 +35,6 @@ struct Correspondent: View {
     @State private var portrait: UIImage?
     @ScaledMetric private var diameter = 44
 
-    private var initials: String {
-        let names = address.displayName.split(separator: " ")
-        return [names.first, names.count > 1 ? names.last : nil]
-            .compactMap { $0?.prefix(1) }.joined().uppercased()
-    }
-
     var body: some View {
         Group {
             if let portrait {
@@ -38,13 +43,7 @@ struct Correspondent: View {
                     .scaledToFill()
                     .background(.quaternary)
             } else {
-                Circle()
-                    .fill(Color.gray.gradient)
-                    .overlay {
-                        Text(initials)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.white)
-                    }
+                address.initials.font(.body)
             }
         }
         .frame(width: diameter, height: diameter)

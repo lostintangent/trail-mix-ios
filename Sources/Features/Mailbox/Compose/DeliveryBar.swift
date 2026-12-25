@@ -34,30 +34,34 @@ struct DeliveryBar: View {
         let retry: Int
     }
 
-    private var work: Handoff? { try? draft.operation() }
-
     var body: some View {
+        let work = try? draft.operation()
+        let waiting = delivery.status == .waiting
         HStack(spacing: 12) {
             if work?.press != nil {
                 AirmailStripe().frame(width: 6, height: 40)
             }
-            if delivery.storageFailed {
+            if delivery.status == .unconfirmed {
                 Text("Couldn’t verify the request.")
                 Spacer()
                 Button("Check Again") { retry += 1 }
             } else if let press = work?.press {
-                if delivery.failure != nil {
+                if case .failed(let reason) = delivery.status {
                     Text("Send Failed").font(.headline)
                     Spacer()
                     Button("Review") { showingFailure = true }
-                } else if work?.isUndoing == true {
+                        .alert("Send Failed", isPresented: $showingFailure) {
+                            Button("Return to Draft") { undo(press) }
+                            Button("Close", role: .cancel) {}
+                        } message: { Text(reason) }
+                } else if case .undo = work {
                     ProgressView()
-                    Text(delivery.waiting ? "Waiting to undo…" : "Undoing Send…")
+                    Text(waiting ? "Waiting to undo…" : "Undoing Send…")
                 } else {
                     TimelineView(.periodic(from: .now, by: 1)) { tick in
                         let seconds = Int(ceil(press.undoUntil.timeIntervalSince(tick.date)))
                         HStack {
-                            Text(delivery.waiting ? "Reconnecting…" : "Sending…").font(.headline)
+                            Text(waiting ? "Reconnecting…" : "Sending…").font(.headline)
                             Spacer()
                             if seconds > 0 {
                                 Text(seconds, format: .number)
@@ -72,7 +76,7 @@ struct DeliveryBar: View {
                 }
             } else {
                 ProgressView()
-                Text(delivery.waiting ? "Waiting to save…" : "Saving Draft…")
+                Text(waiting ? "Waiting to save…" : "Saving Draft…")
             }
         }
         .buttonStyle(.glass)
@@ -82,16 +86,12 @@ struct DeliveryBar: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .alert("Send Failed", isPresented: $showingFailure) {
-            Button("Return to Draft") { if let press = work?.press { undo(press) } }
-            Button("Close", role: .cancel) {}
-        } message: { Text(delivery.failure ?? "") }
         .onChange(of: mailbox.outboxRevision) {
             if case .watch = work { retry += 1 }
-            else if delivery.waiting { retry += 1 }
+            else if waiting { retry += 1 }
         }
         .onChange(of: phase) {
-            if phase == .active && delivery.waiting { retry += 1 }
+            if phase == .active && waiting { retry += 1 }
         }
         .task(id: Run(operation: draft.handoff, retry: retry)) {
             let background: BackgroundTime?

@@ -48,10 +48,10 @@ struct SampleMailbox: Decodable {
 @Test func readingAndUnflaggingApplyToTheThreadWhileFlaggingAndUnreadTargetOnlyTheNewest() throws {
     let messages = try #require(SampleMailbox.load().threads.first).messages
     let newest = try #require(messages.first)
-    for action in [MailAction.flagged(true), .seen(false)] {
+    for action in [MailAction.mark(.flagged(true)), .mark(.seen(false))] {
         #expect(action.targets(in: messages.reversed(), scope: MailScope(), folders: []) == [newest.id])
     }
-    for action in [MailAction.flagged(false), .seen(true)] {
+    for action in [MailAction.mark(.flagged(false)), .mark(.seen(true))] {
         #expect(action.targets(in: messages, scope: MailScope(), folders: []) == messages.map(\.id))
     }
 }
@@ -104,11 +104,11 @@ struct SampleMailbox: Decodable {
     let unreadRow = all.first(where: \.isUnread)
     let first = try #require(unreadRow)
     let scope = MailScope()
-    let read = MailChange(.seen(true), scope: scope, rows: [first])
+    let read = MailChange(.mark(.seen(true)), scope: scope, rows: [first])
     let filtered = MailScope(unread: true)
     #expect(read.applying(to: all, in: filtered).allSatisfy { $0.id != first.id })
     #expect(!read.applying(to: [first], in: scope)[0].isUnread)
-    let unread = MailChange(.seen(false), scope: scope, rows: [first])
+    let unread = MailChange(.mark(.seen(false)), scope: scope, rows: [first])
     let updated = unread.applying(to: read.applying(to: [first], in: scope), in: scope)
     #expect(updated[0].isUnread)
     let trash = MailChange(.trash, scope: scope, rows: [first])
@@ -131,15 +131,14 @@ struct SampleMailbox: Decodable {
     var summary = try #require(SampleMailbox.load().threads.first).summary
     summary.flagged = false
     let item = InboxItem.conversation(summary)
-    let flag = MailChange(.flagged(true), scope: MailScope(), rows: [item])
+    let flag = MailChange(.mark(.flagged(true)), scope: MailScope(), rows: [item])
     let flagged = flag.applying(to: [item], in: MailScope())
     guard case .conversation(let result) = try #require(flagged.first) else { Issue.record("Expected a thread"); return }
     #expect(result.flagged)
     #expect(!summary.flagged)
     let view = MailScope(folder: .flagged)
-    let unflag = MailChange(.flagged(false), scope: view, rows: flagged)
+    let unflag = MailChange(.mark(.flagged(false)), scope: view, rows: flagged)
     #expect(unflag.applying(to: flagged, in: view).isEmpty)
     let archive = MailChange(.archive, scope: MailScope(), rows: [item])
     #expect(archive.applying(to: flagged, in: MailScope()).isEmpty)
-    #expect(!archive.offersUndo)
 }

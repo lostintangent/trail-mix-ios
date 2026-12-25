@@ -10,6 +10,7 @@ struct Composer: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Field?
+    @State private var completion: RecipientCompletion?
     @State private var showsCopies = false
     @State private var failed = false
     @State private var confirming = false
@@ -46,8 +47,7 @@ struct Composer: View {
                     Divider()
                 }
                 HStack {
-                    RecipientField(title: "To", text: binding(\.to), mailbox: mailbox, focused: focus == .to)
-                        .focused($focus, equals: .to)
+                    recipients("To", in: .to, text: binding(\.to))
                     if !showsCopies && draft.cc.isEmpty {
                         Button("Cc") {
                             showsCopies = true
@@ -56,37 +56,17 @@ struct Composer: View {
                         .accessibilityLabel("Add Cc")
                     }
                 }
-                .zIndex(2)
                 Divider()
-                if showsCopies || !draft.cc.isEmpty {
-                    RecipientField(title: "Cc", text: binding(\.cc), mailbox: mailbox, focused: focus == .cc)
-                        .focused($focus, equals: .cc)
-                        .zIndex(1)
-                    Divider()
+                VStack(spacing: 0) {
+                    if showsCopies || !draft.cc.isEmpty {
+                        recipients("Cc", in: .cc, text: binding(\.cc))
+                        Divider()
+                    }
+                    editor.overlay(alignment: .topLeading) { suggestions(for: .cc, text: binding(\.cc)) }
                 }
-                TextField("Subject", text: binding(\.subject), axis: .vertical)
-                    .accessibilityIdentifier("subjectField")
-                    .font(.headline)
-                    .lineLimit(1...2)
-                    .padding(.vertical, 13)
-                Divider()
-                if let issue = issue ?? draft.problem {
-                    Text(issue).font(.callout).foregroundStyle(.red).padding(.top)
-                }
-                if failed {
-                    Label("Couldn’t save this draft. Keep it open and try again.", systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red).padding(.top)
-                }
-                TextEditor(text: binding(\.markdown))
-                    .accessibilityLabel("Message")
-                    .accessibilityIdentifier("messageBody")
-                    .focused($focus, equals: .message)
-                    .padding(.horizontal, -5)
-                    .padding(.top, 5)
-                if let original = draft.forward {
-                    forwardedMessage(original)
-                }
+                .overlay(alignment: .topLeading) { suggestions(for: .to, text: binding(\.to)) }
             }
+            .onChange(of: focus) { completion = nil }
             .padding(.horizontal, 20)
             .navigationTitle(draft.forward != nil ? "Forward" : draft.parent == nil ? "New Message" : "Reply")
             .navigationSubtitle(failed ? "Not Saved" : connecting ? "Connecting…" : "")
@@ -132,6 +112,65 @@ struct Composer: View {
             .onAppear {
                 if !draft.cc.isEmpty { showsCopies = true }
                 focus = draft.to.isEmpty ? .to : .message
+            }
+        }
+    }
+
+    private func recipients(_ title: String, in field: Field, text: Binding<String>) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary)
+            TextField(title, text: text, prompt: Text(""), axis: .vertical)
+                .focused($focus, equals: field)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("recipient." + title)
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .lineLimit(1...3)
+                .onChange(of: text.wrappedValue) { previous, text in
+                    if focus == field { completion = RecipientCompletion(text, replacing: previous) }
+                }
+        }
+        .frame(minHeight: 46)
+    }
+
+    @ViewBuilder
+    private func suggestions(for field: Field, text: Binding<String>) -> some View {
+        if focus == field, let completion, !mailbox.expired {
+            RecipientList(mailbox: mailbox, completion: completion) { person in
+                guard completion == self.completion else { return }
+                self.completion = nil
+                text.wrappedValue = completion.picking(person)
+            }
+            .id(completion)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TextField("Subject", text: binding(\.subject), axis: .vertical)
+                .accessibilityIdentifier("subjectField")
+                .font(.headline)
+                .lineLimit(1...2)
+                .padding(.vertical, 13)
+            Divider()
+            if let issue = issue ?? draft.problem {
+                Text(issue).font(.callout).foregroundStyle(.red).padding(.top)
+            }
+            if failed {
+                Label("Couldn’t save this draft. Keep it open and try again.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.red).padding(.top)
+            }
+            TextEditor(text: binding(\.markdown))
+                .accessibilityLabel("Message")
+                .accessibilityIdentifier("messageBody")
+                .focused($focus, equals: .message)
+                .padding(.horizontal, -5)
+                .padding(.top, 5)
+            if let original = draft.forward {
+                forwardedMessage(original)
             }
         }
     }
@@ -209,8 +248,8 @@ struct Composer: View {
         }
         save()
         guard !failed else { return }
-        guard draft.origin == mailbox.client.origin.absoluteString, draft.cache == mailbox.client.cache,
-              !mailbox.expired, accounts.contains(where: { $0.id == draft.account }) else {
+        guard draft.belongs(to: mailbox.client), !mailbox.expired,
+              accounts.contains(where: { $0.id == draft.account }) else {
             issue = "Sign in to the original mailbox to continue. Your draft is saved on this iPhone."
             return
         }
@@ -253,7 +292,6 @@ struct Composer: View {
             } catch { failed = true }
         }
     }
-
 }
 
 struct DraftList: View {

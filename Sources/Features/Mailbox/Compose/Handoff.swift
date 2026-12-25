@@ -15,11 +15,6 @@ nonisolated enum Handoff: Codable, Sendable {
         case .send(let press), .watch(let press, _), .undo(let press): press
         }
     }
-
-    var isUndoing: Bool {
-        if case .undo = self { return true }
-        return false
-    }
 }
 
 extension Draft {

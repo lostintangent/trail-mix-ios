@@ -2,12 +2,11 @@ import Foundation
 
 /// A connection belongs to one Mailroom. A change must still belong to that Mailroom when it leaves the phone.
 public struct MailroomClient: Sendable {
-    public let origin: URL
+    public var origin: URL { transport.origin }
     public let cache: String
     private let transport: Transport
     private let visitor: Bool
     private let access: AccessGrant?
-    public var isPersonal: Bool { access != nil }
 
     private struct Device: Decodable {
         let cache: String
@@ -17,20 +16,15 @@ public struct MailroomClient: Sendable {
     init(resuming access: AccessGrant, cache: String) {
         self.access = access
         self.cache = cache
-        origin = access.service.origin
         visitor = false
         transport = access.service.transport
     }
 
     init(personal access: AccessGrant) async throws {
-        self.access = access
-        origin = access.service.origin
-        visitor = false
         let transport = access.service.transport
-        self.transport = transport
         let device: Device = try await transport.answer(transport.request("thisDevice"), access: access)
         guard !device.cache.isEmpty, device.visitor == nil else { throw MailroomError.invalidResponse }
-        cache = device.cache
+        self.init(resuming: access, cache: device.cache)
     }
 
     public func signOut() async throws {
@@ -41,35 +35,41 @@ public struct MailroomClient: Sendable {
     #if DEBUG
     init(testOrigin origin: URL, visitor: Bool) async throws {
         access = nil
-        self.origin = origin
         self.visitor = visitor
-        let transport = Transport(origin: origin)
+        let transport = Transport(origin: origin, visitor: visitor)
         self.transport = transport
 
         // Two first requests without a cookie would create two separate visitor mailboxes.
         let device: Device = try await transport.answer(transport.request("thisDevice"))
         guard !device.cache.isEmpty else { throw MailroomError.invalidResponse }
-        if visitor {
-            guard device.visitor == true else { throw MailroomError.notDemo }
-            guard transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
-        }
+        guard (device.visitor == true) == visitor else { throw MailroomError.notDemo }
         cache = device.cache
         let accounts = try await accounts()
         guard !accounts.isEmpty, accounts.allSatisfy({ $0.provider == "demo" }) else {
             throw MailroomError.notDemo
         }
     }
-
     #endif
 
-    private func ask<Result: Decodable>(_ request: URLRequest) async throws -> Result {
+    private func checkVisitor() throws {
+        #if DEBUG
         guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
-        return try await transport.answer(request, access: access)
+        #endif
+    }
+
+    private func query<Result: Decodable, each Value: Encodable>(_ name: String, _ args: repeat each Value) async throws -> Result {
+        try checkVisitor()
+        return try await transport.answer(transport.request(name, repeat each args), access: access)
+    }
+
+    private func command<Result: Decodable, each Value: Encodable>(_ name: String, _ args: repeat each Value) async throws -> Result {
+        try await verifyIdentity()
+        return try await query(name, repeat each args)
     }
 
     /// Check before resuming a saved operation. A new visitor or an erase means a different mailbox.
     public func verifyIdentity() async throws {
-        let current: Device = try await ask(transport.request("thisDevice"))
+        let current: Device = try await query("thisDevice")
         guard current.cache == cache, (current.visitor == true) == visitor else {
             throw MailroomError.sessionChanged
         }
@@ -81,52 +81,46 @@ public struct MailroomClient: Sendable {
     }
 
     public func accounts() async throws -> [Account] {
-        try await ask(transport.request("accounts"))
+        try await query("accounts")
     }
 
     public func people(_ typed: String) async throws -> [Address] {
-        try await ask(transport.request("people", typed))
+        try await query("people", typed)
     }
 
     public func folders() async throws -> [MailFolder] {
-        try await ask(transport.request("folders"))
+        try await query("folders")
     }
 
-    public func conversations(in folder: FolderRef, unread: Bool = false, at offset: Int = 0) async throws -> Page<InboxItem> {
+    /// No folder means the unified Inbox.
+    public func conversations(in folder: FolderRef? = nil, unread: Bool = false, at offset: Int = 0) async throws -> Page<InboxItem> {
         struct View: Encodable {
-            let `in` = "folder"
-            let folder: FolderRef
+            let `in`: String
+            let folder: FolderRef?
             let unread: Bool?
         }
-        return try await ask(transport.request("conversations", View(folder: folder, unread: unread ? true : nil), offset))
-    }
-
-    public func inbox(unread: Bool = false, at offset: Int = 0) async throws -> Page<InboxItem> {
-        struct View: Encodable {
-            let `in` = "inbox"
-            let unread: Bool?
-        }
-        return try await ask(transport.request("conversations", View(unread: unread ? true : nil), offset))
+        let view = View(in: folder == nil ? "inbox" : "folder", folder: folder, unread: unread ? true : nil)
+        return try await query("conversations", view, offset)
     }
 
     public func flagged(at offset: Int = 0) async throws -> Page<InboxItem> {
-        try await ask(transport.request("conversations", ["in": "flagged"], offset))
+        try await query("conversations", ["in": "flagged"], offset)
     }
 
     public func search(_ text: String, at offset: Int = 0) async throws -> Page<InboxItem> {
-        try await ask(transport.request("conversations", ["in": "search", "text": text], offset))
+        try await query("conversations", ["in": "search", "text": text], offset)
     }
 
     public func bundle(_ id: String, at offset: Int = 0) async throws -> Page<ConversationSummary> {
-        try await ask(transport.request("bundle", id, offset))
+        try await query("bundle", id, offset)
     }
 
     public func conversation(_ id: String) async throws -> [Message] {
-        try await ask(transport.request("conversation", id))
+        try await query("conversation", id)
     }
 
     public func body(_ message: MessageRef) async throws -> MessageBody {
-        try await ask(transport.request("body", message))
+        try await query("body", message)
     }
 
     /// Only the Mailroom can verify and post to a list's one-click address.
@@ -135,38 +129,32 @@ public struct MailroomClient: Sendable {
             let taken: Bool
             let reason: String?
         }
-        try await verifyIdentity()
-        let answer: Answer = try await ask(transport.request("unsubscribe", message))
+        let answer: Answer = try await command("unsubscribe", message)
         if !answer.taken { throw MailroomError.refused(answer.reason ?? "The list didn’t accept the request.") }
     }
 
     public func outbox() async throws -> [Outgoing] {
-        try await ask(transport.request("outbox"))
+        try await query("outbox")
     }
 
     public func move(_ messages: [MessageRef], to role: FolderRole) async throws -> [Moved] {
-        try await verifyIdentity()
-        return try await ask(transport.request("move", messages, role))
+        try await command("move", messages, role)
     }
 
     public func move(_ messages: [MessageRef], to folder: FolderRef) async throws -> [Moved] {
-        try await verifyIdentity()
-        return try await ask(transport.request("move", messages, folder))
+        try await command("move", messages, folder)
     }
 
     public func move(_ bundle: BundleSummary, to role: FolderRole) async throws -> [Moved] {
-        try await verifyIdentity()
-        return try await ask(transport.request("move", BundleScope(bundle), role))
+        try await command("move", BundleScope(bundle), role)
     }
 
     public func setFlags(_ messages: [MessageRef], _ change: FlagChange) async throws -> [MessageRef] {
-        try await verifyIdentity()
-        return try await ask(transport.request("setFlags", messages, change))
+        try await command("setFlags", messages, change)
     }
 
     public func setFlags(_ bundle: BundleSummary, _ change: FlagChange) async throws -> [MessageRef] {
-        try await verifyIdentity()
-        return try await ask(transport.request("setFlags", BundleScope(bundle), change))
+        try await command("setFlags", BundleScope(bundle), change)
     }
 
     public func attachment(_ file: MessageBody.Attachment, in message: MessageRef) async throws -> Data {
@@ -176,7 +164,7 @@ public struct MailroomClient: Sendable {
 
     /// WebKit never receives a cookie or bearer. The deployment fetches approved images.
     public func image(_ remote: URL) async throws -> MailImage {
-        guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
+        try checkVisitor()
         return try await transport.image(at: Self.imageURL(for: remote, origin: origin), access: access)
     }
 
@@ -193,22 +181,21 @@ public struct MailroomClient: Sendable {
 
     public func avatar(_ key: String) async throws -> Data {
         guard key.wholeMatch(of: /^[0-9a-f]{64}$/) != nil else { throw MailroomError.invalidCall }
-        guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
+        try checkVisitor()
         return try await transport.bytes(at: origin.appending(path: "avatars").appending(path: key), access: access)
     }
 
     public func saveDraft(_ save: DraftSave, isAgain: Bool) async throws -> MessageRef {
-        try await verifyIdentity()
-        return try await ask(transport.request("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain))
+        try await command("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain)
     }
 
     public func send(_ press: SendPress) async throws -> Outgoing {
         try await verifyIdentity()
-        return try await ask(transport.sendRequest(press))
+        // Compute elapsed time after the identity check, as close to the request as possible.
+        return try await transport.answer(transport.sendRequest(press), access: access)
     }
 
     public func cancelSend(_ id: UUID) async throws -> MessageRef? {
-        try await verifyIdentity()
-        return try await ask(transport.request("cancelSend", id.uuidString))
+        try await command("cancelSend", id.uuidString)
     }
 }

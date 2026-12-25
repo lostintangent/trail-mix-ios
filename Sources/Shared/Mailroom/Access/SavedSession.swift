@@ -25,9 +25,7 @@ struct SavedSession: Codable, Sendable {
         if !testing {
             guard try SignIn.deployment(origin.absoluteString) == origin else { throw MailroomError.invalidOrigin }
         }
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        return OAuthService(origin: origin, endpoints: endpoints, clientID: clientID,
+        return OAuthService(endpoints: endpoints, clientID: clientID,
                             transport: Transport(origin: origin, configuration: configuration))
     }
 }
@@ -112,12 +110,9 @@ extension MailroomClient {
             #endif
             try await client.verifyIdentity()
             return client
-        } catch MailroomError.signInRequired {
+        } catch let error as MailroomError where error == .signInRequired || error == .sessionChanged {
             try store.clear()
-            throw MailroomError.signInRequired
-        } catch MailroomError.sessionChanged {
-            try store.clear()
-            throw MailroomError.sessionChanged
+            throw error
         }
     }
 
@@ -133,7 +128,7 @@ extension MailroomClient {
         let endpoints = OAuthService.Endpoints(
             issuer: issuer, authorizationEndpoint: issuer, registrationEndpoint: nil,
             tokenEndpoint: issuer, revocationEndpoint: nil)
-        let service = OAuthService(origin: origin, endpoints: endpoints, clientID: "test", transport: Transport(origin: origin))
+        let service = OAuthService(endpoints: endpoints, clientID: "test", transport: Transport(origin: origin))
         let tokens = OAuthService.Tokens(tokenType: "bearer", resource: origin, expiresIn: 86400,
                                          accessToken: "test", refreshToken: "test")
         let grant = AccessGrant(service: service, tokens: tokens)

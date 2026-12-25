@@ -50,7 +50,7 @@ struct Inbox: View {
                 ForEach(mailbox.items) { row in
                     item(row).listRowInsets(.vertical, 9)
                 }
-                if mailbox.failed {
+                if mailbox.loadState == .failed {
                     Button("Try Again", systemImage: "arrow.clockwise") { Task { await mailbox.refresh() } }
                 } else if let next = mailbox.next {
                     ProgressView().frame(maxWidth: .infinity)
@@ -87,14 +87,14 @@ struct Inbox: View {
             .scrollEdgeEffectStyle(.soft, for: .all)
             .environment(\.editMode, $editMode)
             .onChange(of: editMode) { checked.removeAll() }
-            .onChange(of: mailbox.items.map(\.id)) { checked.formIntersection(mailbox.items.map(\.id)) }
+            .onChange(of: mailbox.items.map(\.id)) { _, ids in checked.formIntersection(ids) }
             .navigationDestination(isPresented: $showingDrafts) {
                 DraftList(drafts: drafts) { composer = $0 }
             }
         } detail: {
             if connected, let selected, !mailbox.expired {
                 ConversationReader(
-                    mailbox: mailbox, id: selected, revision: mailbox.revision,
+                    mailbox: mailbox, id: selected,
                     reply: existingReply(selected), compose: compose, forward: forward, resume: { composer = $0 },
                     close: closeReader
                 )
@@ -170,8 +170,8 @@ struct Inbox: View {
         switch row {
         case .conversation(let summary):
             if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
-                let label = ConversationRow(row: summary, account: account, unread: summary.unread > 0,
-                    flagged: summary.flagged, showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
+                let label = ConversationRow(row: summary, account: account,
+                    showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
                     client: connected ? mailbox.client : nil,
                     hasDraft: existingReply(summary.id) != nil)
                 Group {
@@ -182,8 +182,7 @@ struct Inbox: View {
                     } else {
                         NavigationLink(value: summary.id) { label.contentShape(.rect) }
                             .navigationLinkIndicatorVisibility(.hidden)
-                            .modifier(Swipes(row: row, unread: summary.unread > 0, flagged: summary.flagged,
-                                             folder: mailbox.scope.search.isEmpty ? mailbox.scope.folder : .inbox, apply: act))
+                            .modifier(RowActions(row: row, folder: mailbox.scope.actionFolder, apply: act))
                     }
                 }
                 #if DEBUG
@@ -191,19 +190,19 @@ struct Inbox: View {
                 #endif
             }
         case .bundle(let bundle):
+            let label = BundleRow(bundle: bundle)
             Group {
                 if !connected {
-                    BundleRow(bundle: bundle)
+                    label
                 } else if editMode.isEditing {
-                    BundleRow(bundle: bundle).tag(row.id)
+                    label.tag(row.id)
                 } else {
                     Button {
                         originalScope = mailbox.scope
                         mailbox.scope = MailScope(account: bundle.account, bundle: bundle.id, repository: bundle.repository)
-                    } label: { BundleRow(bundle: bundle) }
+                    } label: { label }
                     .tint(.primary)
-                    .modifier(Swipes(row: row, unread: bundle.unread > 0, flagged: bundle.flagged,
-                                     folder: mailbox.scope.search.isEmpty ? mailbox.scope.folder : .inbox, apply: act))
+                    .modifier(RowActions(row: row, folder: mailbox.scope.actionFolder, apply: act))
                 }
             }
             .accessibilityIdentifier("bundle")
@@ -320,9 +319,9 @@ struct Inbox: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if mailbox.loading {
+        if mailbox.loadState == .loading {
             ProgressView("Loading Mail…")
-        } else if mailbox.failed {
+        } else if mailbox.loadState == .failed {
             ContentUnavailableView("Couldn’t Load Mail", systemImage: "wifi.exclamationmark")
         } else if !mailbox.scope.search.isEmpty {
             ContentUnavailableView.search(text: mailbox.scope.search)
@@ -334,61 +333,56 @@ struct Inbox: View {
     }
 }
 
-private struct Swipes: ViewModifier {
+extension MailAction {
+    var label: (title: String, symbol: String) {
+        switch self {
+        case .mark(.seen(let read)): read ? ("Mark as Read", "envelope.open") : ("Mark as Unread", "envelope")
+        case .mark(.flagged(let on)): on ? ("Flag", "flag") : ("Unflag", "flag.slash")
+        case .trash: ("Trash", "trash")
+        case .restore: ("Restore", "arrow.uturn.backward")
+        case .archive: ("Archive", "archivebox")
+        case .inbox: ("Move to Inbox", "tray")
+        }
+    }
+}
+
+private struct RowActions: ViewModifier {
     let row: InboxItem
-    let unread: Bool
-    let flagged: Bool
     let folder: Folder
     let apply: (MailAction, [InboxItem]) -> Void
 
     func body(content: Content) -> some View {
+        let read = MailAction.mark(.seen(row.isUnread))
+        let flag = MailAction.mark(.flagged(!row.isFlagged))
         content
-        .contextMenu {
-            Button(unread ? "Mark as Read" : "Mark as Unread", systemImage: unread ? "envelope.open" : "envelope") {
-                apply(.seen(unread), [row])
+            .contextMenu {
+                button(read)
+                button(flag)
+                Divider()
+                button(folder.moveAction)
+                if folder != .trash { button(.trash, role: .destructive) }
             }
-            Button(flagged ? "Unflag" : "Flag", systemImage: flagged ? "flag.slash" : "flag") {
-                apply(.flagged(!flagged), [row])
+            .swipeActions(edge: .leading) {
+                swipe(read).tint(.blue)
+                swipe(flag).tint(.orange)
             }
-            Divider()
-            if folder == .trash {
-                Button("Restore", systemImage: "arrow.uturn.backward") { apply(.restore, [row]) }
-            } else {
-                let archived = folder == .archive
-                Button(archived ? "Move to Inbox" : "Archive", systemImage: archived ? "tray" : "archivebox") {
-                    apply(archived ? .inbox : .archive, [row])
-                }
-                Button("Trash", systemImage: "trash", role: .destructive) { apply(.trash, [row]) }
+            .swipeActions(edge: .trailing) {
+                if folder != .trash { swipe(.trash).tint(.red) }
+                swipe(folder.moveAction).tint(.indigo)
             }
-        }
-        .swipeActions(edge: .leading) {
-            Button { apply(.seen(unread), [row]) } label: {
-                Image(systemName: unread ? "envelope.open.fill" : "envelope.fill")
-                    .accessibilityLabel(unread ? "Read" : "Unread")
-            }.tint(.blue)
-            Button { apply(.flagged(!flagged), [row]) } label: {
-                Image(systemName: flagged ? "flag.slash.fill" : "flag.fill")
-                    .accessibilityLabel(flagged ? "Unflag" : "Flag")
-            }.tint(.orange)
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if folder == .trash {
-                Button { apply(.restore, [row]) } label: {
-                    Image(systemName: "arrow.uturn.backward").accessibilityLabel("Restore")
-                }.tint(.indigo)
-            } else {
-                Button { apply(.trash, [row]) } label: {
-                    Image(systemName: "trash.fill").accessibilityLabel("Trash")
-                }.tint(.red)
-                let archived = folder == .archive
-                Button { apply(archived ? .inbox : .archive, [row]) } label: {
-                    Image(systemName: archived ? "tray.fill" : "archivebox.fill")
-                        .accessibilityLabel(archived ? "Inbox" : "Archive")
-                }.tint(.indigo)
-            }
+    }
+
+    private func button(_ action: MailAction, role: ButtonRole? = nil) -> some View {
+        Button(action.label.title, systemImage: action.label.symbol, role: role) { apply(action, [row]) }
+    }
+
+    private func swipe(_ action: MailAction) -> some View {
+        Button { apply(action, [row]) } label: {
+            Image(systemName: action.label.symbol).symbolVariant(.fill).accessibilityLabel(action.label.title)
         }
     }
 }
+
 private struct BundleRow: View {
     let bundle: BundleSummary
     var body: some View {

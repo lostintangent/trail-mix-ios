@@ -27,3 +27,16 @@ import Testing
     #expect(try Address.list(choice).map(\.email) == ["a@example.com", "zoe@example.org"])
     #expect(RecipientCompletion(choice) == nil)
 }
+
+@Test func completionAndSendAgreeOnQuotedNamesAndInvalidRecipients() throws {
+    let text = #""Lane, Kim" <kim@example.org>, bad, zo"#
+    let request = try #require(RecipientCompletion(text))
+    let zoe = Address(name: "Zoë", email: "zoe@example.org")
+    #expect(request.suggestions(from: [Address(email: "kim@example.org"), zoe]) == [zoe])
+    let result = request.picking(zoe)
+    #expect(result == #""Lane, Kim" <kim@example.org>, bad, Zoë <zoe@example.org>, "#)
+    #expect(throws: MailroomError.invalidCall) { try Address.list(result) }
+    #expect(throws: MailroomError.invalidCall) { try Address.list("a@example.org,,z@example.org") }
+    #expect(throws: MailroomError.invalidCall) { try Address.list("a@example.org\nz@example.org") }
+    #expect(try Address.list(" ").isEmpty)
+}

@@ -38,13 +38,11 @@ struct ConnectMailbox: View {
                         Text("Use the address where you read Trail Mix on the web.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    VStack(spacing: 12) {
-                        Button { Task { await connect() } } label: {
-                            Text("Sign In").fontWeight(.semibold).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(address.isEmpty)
+                    Button { Task { await connect() } } label: {
+                        Text("Sign In").fontWeight(.semibold).frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(address.isEmpty)
                     .controlSize(.large)
                     if connecting {
                         ProgressView("Connecting…")
@@ -91,8 +89,8 @@ struct ConnectMailbox: View {
             errorMessage = "This server hasn’t enabled Managed OAuth for Trail Mix yet."
         } catch MailroomError.authorizationDenied {
             errorMessage = "Access wasn’t granted. You can sign in again when you’re ready."
-        } catch MailroomError.unavailable(let delay) where delay != nil {
-            errorMessage = "The server is busy. Try again in \(delay ?? 60) seconds."
+        } catch MailroomError.unavailable(let delay?) {
+            errorMessage = "The server is busy. Try again in \(delay) seconds."
         } catch {
             errorMessage = "Couldn’t connect. Check the server address and your connection, then try again."
         }

@@ -16,6 +16,14 @@ enum Folder: String, CaseIterable, Identifiable {
         }
     }
 
+    var moveAction: MailAction {
+        switch self {
+        case .trash: .restore
+        case .archive: .inbox
+        default: .archive
+        }
+    }
+
     var role: FolderRole {
         switch self {
         case .inbox, .flagged: .inbox
@@ -26,6 +34,8 @@ enum Folder: String, CaseIterable, Identifiable {
     }
 }
 
+enum MailLoad { case loading, ready, failed }
+
 struct MailScope: Equatable {
     var account: String?
     var folder = Folder.inbox
@@ -33,6 +43,8 @@ struct MailScope: Equatable {
     var search = ""
     var bundle: String?
     var repository: String?
+
+    var actionFolder: Folder { search.isEmpty ? folder : .inbox }
 
     var title: String {
         if !search.isEmpty { return "Search" }
@@ -91,19 +103,16 @@ final class Mailbox {
             generation += 1
             rows.switchView(from: oldValue, to: scope)
             next = nil
-            failed = false
-            loading = oldValue.includingRead != scope.includingRead
+            loadState = oldValue.includingRead == scope.includingRead ? .ready : .loading
         }
     }
     private(set) var accounts: [Account] = []
     private(set) var folders: [MailFolder] = []
     private var rows = MailRows()
     var changes: [MailChange] = []
+    var recentTrash: [MailChange] = []
     var items: [InboxItem] {
-        changes.reduce(rows.visible) { current, change in
-            if change.finished && !change.undoRequested { return current }
-            return change.applying(to: current, in: scope)
-        }
+        changes.reduce(rows.visible) { $1.applying(to: $0, in: scope) }
     }
 
     func settle(_ change: MailChange) {
@@ -112,15 +121,14 @@ final class Mailbox {
     }
 
     private(set) var next: Int?
-    private(set) var loading = true
-    private(set) var failed = false
+    private(set) var loadState = MailLoad.loading
     private(set) var expired = false
     private(set) var revision = 0
     private(set) var outboxRevision = 0
     @ObservationIgnored var newSaves: Set<UUID> = []
     private var generation = 0
-    var unsubscribing: Set<String> = []
-    var unsubscribed: Set<String> = []
+    enum Unsubscribe { case pending, done }
+    var unsubscribe: [String: Unsubscribe] = [:]
     var failure: String?
     var originals: [MessageRef: FolderRef] = [:]
 
@@ -175,12 +183,11 @@ final class Mailbox {
                 cache?.save(page, origin: client.origin, member: client.cache)
             }
             revision += 1
-            failed = false
+            loadState = .ready
         } catch {
             guard request == generation, current == scope, !Task.isCancelled else { return }
             handle(error)
         }
-        loading = false
     }
 
     func fetchMore(at offset: Int) async {
@@ -220,13 +227,15 @@ final class Mailbox {
 
     private func handle(_ error: Error) {
         if isSessionFailure(error) { expire() }
-        else { failed = true }
+        else { loadState = .failed }
     }
 
     func expire() {
         generation += 1
         rows = MailRows()
         changes.removeAll()
+        recentTrash.removeAll()
+        originals.removeAll()
         next = nil
         cache?.clear()
         accounts = []
@@ -248,7 +257,7 @@ final class Mailbox {
             return (page.items, page.next)
         }
         if scope.folder == .inbox && scope.account == nil {
-            let page = try await client.inbox(unread: scope.unread, at: offset)
+            let page = try await client.conversations(unread: scope.unread, at: offset)
             return (page.items, page.next)
         }
         let matching = folders.filter(scope.includes)
@@ -279,6 +288,13 @@ extension InboxItem {
         switch self {
         case .conversation(let row): row.unread > 0
         case .bundle(let bundle): bundle.unread > 0
+        }
+    }
+
+    var isFlagged: Bool {
+        switch self {
+        case .conversation(let row): row.flagged
+        case .bundle(let bundle): bundle.flagged
         }
     }
 

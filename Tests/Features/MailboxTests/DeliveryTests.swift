@@ -77,8 +77,11 @@ private enum Build8 {
     let store = try ModelContainer(for: Draft.self, configurations: config)
     let context = ModelContext(store)
     let draft = try #require(context.fetch(scope).first)
-    #expect(try draft.operation()?.isUndoing == true)
-    #expect(try draft.operation()?.press?.id == press)
+    guard case .undo(let recovered) = try draft.operation() else {
+        Issue.record("Expected the original Undo request after relaunch")
+        return
+    }
+    #expect(recovered.id == press)
     #expect(draft.markdown == "Keep these exact words.")
 }
 

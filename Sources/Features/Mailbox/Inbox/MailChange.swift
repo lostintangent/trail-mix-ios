@@ -5,15 +5,12 @@ import Observation
 /// One gesture, projected over each incoming snapshot until the Mailroom answers.
 @Observable
 final class MailChange: Identifiable {
-    let id = UUID()
     let action: MailAction
     let scope: MailScope
     let rows: [InboxItem]
     let ids: Set<String>
-    var offersUndo = false
     var undoRequested = false
-    var finished = false
-    @ObservationIgnored var receipts: [Moved] = []
+    @ObservationIgnored var trashed: [MessageRef] = []
     @ObservationIgnored var work: Task<Void, Never>?
 
     init(_ action: MailAction, scope: MailScope, rows: [InboxItem]) {
@@ -21,7 +18,6 @@ final class MailChange: Identifiable {
         self.scope = scope
         self.rows = rows
         ids = Set(rows.map(\.id))
-        if case .trash = action { offersUndo = true }
     }
 
     func applying(to items: [InboxItem], in view: MailScope) -> [InboxItem] {
@@ -47,10 +43,10 @@ final class MailChange: Identifiable {
 
     private func update(unread: inout Int, flagged: inout Bool, in view: MailScope) -> Bool {
         switch action {
-        case .seen(let read):
+        case .mark(.seen(let read)):
             unread = read ? 0 : max(1, unread)
             return !view.unread || !read
-        case .flagged(let on):
+        case .mark(.flagged(let on)):
             flagged = on
             return view.folder != .flagged || !view.search.isEmpty || on
         default:
@@ -61,82 +57,54 @@ final class MailChange: Identifiable {
 
 extension Mailbox {
     var undoableTrash: MailChange? {
-        changes.last { $0.offersUndo && $0.scope.includingRead == scope.includingRead }
+        recentTrash.last { $0.scope.includingRead == scope.includingRead }
     }
 
     @discardableResult
     func perform(_ action: MailAction, on rows: [InboxItem]) -> Bool {
         guard !expired, !rows.isEmpty else { return false }
         let change = MailChange(action, scope: scope, rows: rows)
-        let knownFolders = folders
-        // Preserve tap order on the same rows. Unrelated mail can proceed independently.
-        let earlier = changes.filter { !$0.ids.isDisjoint(with: change.ids) }.compactMap(\.work)
-        changes.append(change)
-        if change.offersUndo {
+        if case .trash = action {
+            recentTrash.append(change)
             Task {
                 try? await Task.sleep(for: .seconds(5))
-                change.offersUndo = false
-                if change.finished && !change.undoRequested { forget(change) }
+                recentTrash.removeAll { $0 === change }
             }
         }
-        change.work = Task {
-            for operation in earlier { await operation.value }
-            guard !expired else { return }
-            if change.undoRequested { forget(change); return }
-            do {
-                try await submit(change, folders: knownFolders)
-            } catch {
-                if isSessionFailure(error) { expire(); return }
-                if !change.undoRequested {
-                    forget(change)
-                    failure = "Couldn’t finish updating mail. Check the refreshed list before trying again."
-                    await refresh()
-                    return
-                }
-                // A request whose answer was lost might have moved more than we can reverse.
-                failure = "Couldn’t confirm the move. Check Trash for any remaining messages."
-            }
-            guard !expired else { return }
-            if change.undoRequested {
-                await reverse(change)
-            } else {
-                settle(change)
-                change.finished = true
-                change.work = nil
-                if !change.offersUndo { forget(change) }
-                await refresh()
-            }
-        }
+        apply(change)
         return true
     }
 
     func undoTrash(_ change: MailChange) {
-        guard !expired, change.offersUndo, changes.contains(where: { $0 === change }) else { return }
-        change.offersUndo = false
+        guard !expired, change === undoableTrash else { return }
+        recentTrash.removeAll { $0 === change }
         change.undoRequested = true
-        if change.finished { change.work = Task { await reverse(change) } }
+        // An in-flight move will reverse its own receipts as soon as it answers.
+        if !changes.contains(where: { $0 === change }) { apply(change) }
     }
 
-    private func reverse(_ change: MailChange) async {
-        do {
-            // Reverse only this gesture's receipts, even if Undo interrupted a bulk move.
-            let groups = Dictionary(grouping: change.receipts) { FolderRef(account: $0.from.account, path: $0.from.path) }
-            for (destination, moves) in groups {
+    private func apply(_ change: MailChange) {
+        let knownFolders = folders
+        // Preserve tap order on overlapping selections. Unrelated rows can proceed independently.
+        let earlier = changes.filter { !$0.ids.isDisjoint(with: change.ids) }.compactMap(\.work)
+        changes.append(change)
+        change.work = Task {
+            for operation in earlier { await operation.value }
+            guard !expired else { return }
+            do {
+                if !change.undoRequested { try await submit(change, folders: knownFolders) }
+                if change.undoRequested { try await restore(change.trashed) }
                 guard !expired else { return }
-                let refs = moves.map(\.to)
-                _ = try await client.move(refs, to: destination)
-                for ref in refs { originals[ref] = nil }
+                settle(change)
+            } catch {
+                if isSessionFailure(error) { expire(); return }
+                recentTrash.removeAll { $0 === change }
+                failure = change.undoRequested
+                    ? "Couldn’t confirm Undo. Check Trash for any remaining messages."
+                    : "Couldn’t finish updating mail. Check the refreshed list before trying again."
             }
-            settle(change)
-        } catch {
-            if isSessionFailure(error) { expire(); return }
-            failure = "Couldn’t undo the move. Check Trash for any remaining messages."
+            changes.removeAll { $0 === change }
+            await refresh()
         }
-        forget(change)
-        await refresh()
-    }
-
-    private func forget(_ change: MailChange) {
-        changes.removeAll { $0 === change }
     }
 }

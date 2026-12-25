@@ -3,11 +3,8 @@ import Foundation
 /// Opening the socket invalidates all visible snapshots, including on the first connection.
 public enum MailroomUpdate: Equatable, Sendable {
     case opened
-    case accounts
-    case folders(account: String)
-    case conversations(folder: FolderRef)
+    case mail
     case outbox
-    case avatars
     case everything
 
     init?(message: Data) {
@@ -18,15 +15,10 @@ public enum MailroomUpdate: Equatable, Sendable {
         }
         guard let hint = try? JSONDecoder().decode(Hint.self, from: message) else { return nil }
         switch hint.changed {
-        case "accounts": self = .accounts
-        case "folders":
-            guard let account = hint.account else { return nil }
-            self = .folders(account: account)
-        case "conversations":
-            guard let folder = hint.folder else { return nil }
-            self = .conversations(folder: folder)
+        case "accounts", "avatars": self = .mail
+        case "folders" where hint.account != nil: self = .mail
+        case "conversations" where hint.folder != nil: self = .mail
         case "outbox": self = .outbox
-        case "avatars": self = .avatars
         case "everything": self = .everything
         default: return nil
         }
