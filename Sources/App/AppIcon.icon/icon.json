@@ -2,33 +2,145 @@
   "fill-specializations": [
     {
       "value": {
-        "linear-gradient": ["srgb:0.245,0.51,0.97,1", "srgb:0.095,0.249,0.68,1"],
-        "orientation": { "start": { "x": 0.5, "y": 0 }, "stop": { "x": 0.5, "y": 1 } }
+        "linear-gradient": [
+          "srgb:0.23529,0.25882,0.49804,1.00000",
+          "srgb:0.07843,0.09412,0.22353,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
       }
     },
     {
       "appearance": "dark",
       "value": {
-        "linear-gradient": ["srgb:0.135,0.23,0.48,1", "srgb:0.04,0.07,0.17,1"],
-        "orientation": { "start": { "x": 0.5, "y": 0 }, "stop": { "x": 0.5, "y": 1 } }
+        "linear-gradient": [
+          "srgb:0.14902,0.16078,0.31373,1.00000",
+          "srgb:0.03529,0.04314,0.12157,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
       }
     }
   ],
   "groups": [
     {
-      "name": "Envelope",
-      "layers": [{ "name": "Paper", "image-name": "paper.svg", "glass": false }],
-      "shadow": { "kind": "neutral", "opacity": 0.45 },
-      "translucency": { "enabled": false, "value": 0.5 },
-      "specular": false
+      "name": "Fox and flap",
+      "layers": [
+        {
+          "image-name": "eyes.svg",
+          "name": "Eyes",
+          "glass": false
+        },
+        {
+          "image-name": "nose.svg",
+          "name": "Nose",
+          "glass": false
+        },
+        {
+          "image-name": "mask.svg",
+          "name": "Mask",
+          "glass": true
+        },
+        {
+          "image-name": "bib.svg",
+          "name": "Cheeks",
+          "glass": true
+        }
+      ],
+      "lighting": "combined",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.62
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
     },
     {
-      "name": "Flap",
-      "layers": [{ "name": "Fold", "image-name": "fold.svg", "glass": false }],
-      "shadow": { "kind": "neutral", "opacity": 0.35 },
-      "translucency": { "enabled": false, "value": 0.5 },
-      "specular": true
+      "name": "Letter",
+      "layers": [
+        {
+          "image-name": "fold.svg",
+          "name": "Fold",
+          "glass": true
+        }
+      ],
+      "lighting": "combined",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.48
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Paper",
+      "layers": [
+        {
+          "image-name": "paper.svg",
+          "name": "Paper",
+          "glass": true
+        }
+      ],
+      "lighting": "combined",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Ears",
+      "layers": [
+        {
+          "image-name": "lining.svg",
+          "name": "Inner ears",
+          "glass": false
+        },
+        {
+          "image-name": "ears.svg",
+          "name": "Ears",
+          "glass": true
+        }
+      ],
+      "lighting": "combined",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
     }
   ],
-  "supported-platforms": { "squares": "shared" }
+  "supported-platforms": {
+    "squares": "shared"
+  }
 }
