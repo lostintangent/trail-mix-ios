@@ -135,9 +135,7 @@ struct ConversationReader: View {
             let result = try await client.conversation(id)
             try Task.checkCancellation()
             // Saving a reply adds a copy to the conversation. It belongs in the composer.
-            let drafts = Set(mailbox.folders.filter { $0.role == .drafts }.map(\.id))
-            messages = result.filter { !drafts.contains($0.id.folder) }
-                .sorted { $0.date > $1.date }
+            messages = result.reversed().filter { !$0.flags.draft }
             loadState = .ready
         } catch {
             if Task.isCancelled { return }

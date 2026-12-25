@@ -74,6 +74,7 @@ private let origin = URL(string: "https://mail.example")!
 @Test func aHintOnlyNamesWhatToRefetch() {
     let hint = #"{"changed":"conversations","folder":{"account":"a","path":"Projects/Inbox"}}"#
     #expect(MailroomUpdate(message: Data(hint.utf8)) == .mail)
+    #expect(MailroomUpdate(message: Data(#"{"changed":"avatars"}"#.utf8)) == .mail)
     #expect(MailroomUpdate(message: Data(#"{"changed":"everything"}"#.utf8)) == .everything)
     #expect(MailroomUpdate(message: Data(#"{"changed":"conversations"}"#.utf8)) == nil)
     #expect(MailroomUpdate(message: Data(#"{"changed":"opened"}"#.utf8)) == nil)

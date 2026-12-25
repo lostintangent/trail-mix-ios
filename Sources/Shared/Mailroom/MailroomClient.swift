@@ -84,7 +84,7 @@ public struct MailroomClient: Sendable {
         try await query("accounts")
     }
 
-    public func people(_ typed: String) async throws -> [Address] {
+    public func people(_ typed: String) async throws -> [Person] {
         try await query("people", typed)
     }
 

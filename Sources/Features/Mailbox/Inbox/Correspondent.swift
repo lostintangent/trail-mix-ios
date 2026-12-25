@@ -33,7 +33,7 @@ struct Correspondent: View {
     let avatar: String?
     @Environment(AvatarStore.self) private var store
     @State private var portrait: UIImage?
-    @ScaledMetric private var diameter = 44
+    @ScaledMetric var diameter: CGFloat = 44
 
     var body: some View {
         Group {
@@ -43,7 +43,7 @@ struct Correspondent: View {
                     .scaledToFill()
                     .background(.quaternary)
             } else {
-                address.initials.font(.body)
+                address.initials
             }
         }
         .frame(width: diameter, height: diameter)

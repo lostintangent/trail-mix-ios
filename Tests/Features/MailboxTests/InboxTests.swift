@@ -142,3 +142,18 @@ struct SampleMailbox: Decodable {
     let archive = MailChange(.archive, scope: MailScope(), rows: [item])
     #expect(archive.applying(to: flagged, in: MailScope()).isEmpty)
 }
+
+@Test func newestActionsSkipSavedRepliesAndUseTheCurrentOrderForTies() throws {
+    func message(_ uid: Int, draft: Bool = false) throws -> Message {
+        let json = #"""
+        {"account":"a","path":"mail","uidValidity":1,"uid":\#(uid),"conversation":"c","date":"2026-10-02T01:01:01Z",
+         "from":{"email":"ada@example.org"},"to":[],"cc":[],"subject":"Trip","preview":"","flags":{"draft":\#(draft)}}
+        """#
+        return try JSONDecoder.mailroom().decode(Message.self, from: Data(json.utf8))
+    }
+    let first = try message(1), last = try message(2), draft = try message(3, draft: true)
+    for action in [MailAction.mark(.flagged(true)), .mark(.seen(false))] {
+        #expect(action.targets(in: [first, last, draft], scope: MailScope(), folders: []) == [last.id])
+        #expect(action.targets(in: [last, first, draft], scope: MailScope(), folders: []) == [first.id])
+    }
+}

@@ -1,6 +1,6 @@
 # Trail Mix for iPhone
 
-Design for standard iPhones and both postures of iPhone Duo. Keep selection and the active composer above the adaptive navigation columns. Verify the cover and open display as well as a standard phone. Prefer system navigation, controls, materials, typography, gestures and accessibility. Use account stamps on avatars only when the view spans multiple accounts. Unread dots are independent. Reserve the airmail stripe for a message leaving the mailbox.
+Design for standard iPhones and both postures of iPhone Duo. Keep selection and the active composer above the adaptive navigation columns. Use Duo as the main test device and spot-check the common paths on a standard iPhone. Prefer system navigation, controls, materials, typography, gestures and accessibility. Use account stamps on avatars only when the view spans multiple accounts. Unread dots are independent. Reserve the airmail stripe for a message leaving the mailbox.
 
 ## Mail safety
 
@@ -9,16 +9,16 @@ Design for standard iPhones and both postures of iPhone Duo. Keep selection and 
 - Identify mail by account, folder path, UIDVALIDITY and UID. Never infer folder roles from display names.
 - Save edits on the phone as they happen. Keep each member’s work isolated by deployment origin and Mailroom cache identity. Never drop work on expiration or a failed save. Send the last save and press in one request. Persist each save, Send or Undo before asking, keep its identifier through retries and honor the ten-second Undo window from the tap. No offline send queue.
 - Test with sample or demo mail only. Never log message content, credentials, or session data. Treat message HTML and remote resources as untrusted.
-- Cache only the latest unified Inbox page in a separate disposable SwiftData store. Use the saved grant’s origin and Mailroom identity for a read-only preview. Confirm identity before opening messages, showing avatars, resuming work or allowing changes. Clear the cache on sign-out or identity change. Apply the unread filter to loaded rows immediately while the Mailroom refreshes.
+- Cache only the latest unified Inbox page in a separate disposable SwiftData store. Use the saved grant’s origin and Mailroom identity for a read-only preview. Confirm identity before opening messages, showing avatars, resuming work or allowing changes. Clear the cache on sign-out or identity change. Restore the same page immediately on returning to the unified Inbox. Apply pending changes over it, persist confirmed changes even when another folder is open, and refresh in the background. Apply the unread filter to loaded rows immediately while the Mailroom refreshes.
 - Maintain `Resources/Trackers.js` alongside the web reader’s `core/trackers.ts`. Block trackers before asking for images. The Mailroom alone verifies one-click unsubscribe offers and posts them. Send only the message reference.
 
 ## Development
 
 Use Xcode 27.3, Swift 6 and an iOS 27.2 minimum. If Command Line Tools are selected, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your shell. Leave the system selection alone.
 
-The root package follows GistPad. Shared modules in `Sources/Shared` do not import features. Features in `Sources/Features` own their UI and state. Match folder names to Swift modules and mirror them under `Tests`. Keep one representation for each operation. Share the same action across swipes, menus and the reader, and the same recipient parser across completion and Send. Use Swift Testing for logic and XCUITest for the small set of flows that need the running app. Run `swift test` from the root.
+The root package follows GistPad. Shared modules in `Sources/Shared` do not import features. Features in `Sources/Features` own their UI and state. Match folder names to Swift modules and mirror them under `Tests`. Keep one representation for each operation. Use the Mailroom’s answers directly for server decisions such as matching, ranking and choosing avatar keys. Share the same action across swipes, menus and the reader, and the same recipient parser across completion and Send. Use Swift Testing for logic and XCUITest for the small set of flows that need the running app. Run `swift test` from the root.
 
-The app opens the saved Mailroom or offers Sign In. Keep the demo provider on the test server and all fixture mail in test targets. Display the selected folder with just the account name or All Accounts below it. Keep native Edit on the left and use pull to refresh, including on empty lists. Use native SwiftUI toolbar items for every toolbar action. Put Mailboxes and Filter Unread in primary actions and the reader’s Reply and Forward buttons in the bottom bar. Let the system adapt to the available space. Swipe actions show icons only, with accessible labels. A full left swipe moves to Trash. Offer the same actions on long press. Apply moves and flags immediately, keep Edit responsive, and offer Undo for Trash for five seconds. Preserve action order for overlapping rows and reconcile with Mailroom snapshots. Keep Select All and Deselect All beside the title. Show the count of local drafts on Mailboxes and open Drafts from its menu. Keep the inbox list for conversations and bundles. Leave the account name out of the reader’s navigation bar. Keep the reader subject at headline size. Reuse the web reader’s color rules on sanitized HTML and honor the account’s light-paper senders. For To and Cc, show the Mailroom’s ranked suggestions in a scrollable glass list between the field and keyboard. Keep previously entered recipients intact.
+The app opens the saved Mailroom or offers Sign In. Keep the demo provider on the test server and all fixture mail in test targets. Display the selected folder with just the account name or All Accounts below it. Keep native Edit on the left and use pull to refresh, including on empty lists. Use native SwiftUI toolbar items for every toolbar action. Put Mailboxes and Filter Unread in primary actions and the reader’s Reply and Forward buttons in the bottom bar. Let the system adapt to the available space. Swipe actions show icons only, with accessible labels. A full left swipe moves to Trash. Offer the same actions on long press. Apply moves and flags immediately, keep Edit responsive, and offer Undo for Trash for five seconds. Preserve action order for overlapping rows and reconcile with Mailroom snapshots. Keep Select All and Deselect All beside the title. Show the count of local drafts on Mailboxes and open Drafts from its menu. Keep the inbox list for conversations and bundles. Leave the account name out of the reader’s navigation bar. Keep the reader subject at headline size. Reuse the web reader’s color rules on sanitized HTML and honor the account’s light-paper senders. For To and Cc, show the Mailroom’s ranked suggestions in a scrollable glass list between the field and keyboard. Use only the avatar key the Mailroom returns, with initials as the fallback. Keep previously entered recipients intact.
 
 The [test fixture](Tests/Features/MailboxTests/Fixtures/Mailbox.json) contains stories from the [demo provider](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Never ship its mailbox or shift server dates. Run connected UI tests against an isolated local demo on port 5732.
 
@@ -30,10 +30,22 @@ Open `TrailMix.xcworkspace`, which includes the root package and `TrailMix.xcode
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift test
 xcodebuild -workspace TrailMix.xcworkspace -scheme TrailMix \
-  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+  -destination "platform=iOS Simulator,id=$DUO_ID" \
   -derivedDataPath DerivedData -parallel-testing-enabled NO test
 ```
 
-Run the UI suite in both appearances across a standard iPhone and Duo. Select the cover or open display in Device Hub before testing. Check that opening and folding the Duo keeps the conversation and the current reply. Changing a framebuffer’s power state does not change posture.
+Run the UI suite on iPhone Duo in both appearances. Select the cover or open display in Device Hub before testing. Check that opening and folding the Duo keeps the conversation and the current reply. Changing a framebuffer’s power state does not change posture.
+
+On a standard phone such as iPhone 18 Pro, reuse just the three happy paths for reading mail, completing recipients and undoing Send. Use the Duo build above. No separate iPhone Air suite or run is needed.
+
+```sh
+xcodebuild -workspace TrailMix.xcworkspace -scheme TrailMix \
+  -destination "platform=iOS Simulator,id=$IPHONE_ID" \
+  -derivedDataPath DerivedData -parallel-testing-enabled NO \
+  -only-testing:TrailMixUITests/MailboxUITests/testSharedInbox \
+  -only-testing:TrailMixUITests/MailboxUITests/testCompleteRecipients \
+  -only-testing:TrailMixUITests/MailboxUITests/testUndoSendRestoresTheSameDraft \
+  test-without-building
+```
 
 For a direct development install, use the same workspace and scheme with `-configuration Release -destination 'generic/platform=iOS' -derivedDataPath DerivedData -allowProvisioningUpdates build`. Install `DerivedData/Build/Products/Release-iphoneos/TrailMix.app` with `xcrun devicectl device install app --device "$DEVICE_ID"` and verify the bundle version on the paired device. Keep device identifiers and provisioning material out of source control.

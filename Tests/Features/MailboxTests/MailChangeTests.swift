@@ -41,4 +41,47 @@ func immediateUndoAndRapidFlagChangesSurviveAnOverlappingRefresh() async throws 
     #expect(mailbox.changes.isEmpty)
     #expect(mailbox.failure == nil)
 }
+
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let origin = try #require(URL(string: "http://localhost:\(port)"))
+    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = try InboxCache(at: folder.appending(path: "Inbox.store"))
+    let mailbox = Mailbox(client: client, cache: cache)
+    await mailbox.refresh()
+    let ids = mailbox.items.map(\.id)
+    let item = try #require(mailbox.items.first)
+    // No awaits after the first page. Navigation must work before any response can arrive.
+    for action in [MailAction.archive, .trash] {
+        let change = MailChange(action, scope: MailScope(), rows: [item])
+        mailbox.changes = [change]
+        mailbox.scope = MailScope(folder: .archive)
+        #expect(mailbox.items.isEmpty)
+        mailbox.scope = MailScope()
+        #expect(mailbox.loadState == .ready)
+        #expect(mailbox.items.map(\.id) == Array(ids.dropFirst()))
+        mailbox.changes = [] // a refusal removes only the pending change
+        #expect(mailbox.items.map(\.id) == ids)
+    }
+    let trash = MailChange(.trash, scope: MailScope(), rows: [item])
+    mailbox.scope = MailScope(folder: .sent)
+    mailbox.settle(trash)
+    mailbox.scope = MailScope()
+    #expect(mailbox.items.map(\.id) == Array(ids.dropFirst()))
+    #expect(cache.page(origin: origin, member: client.cache)?.rows.map(\.id) == Array(ids.dropFirst()))
+    trash.undoRequested = true
+    mailbox.settle(trash)
+    mailbox.scope = MailScope(search: "search")
+    mailbox.scope = MailScope()
+    #expect(Set(mailbox.items.map(\.id)) == Set(ids))
+    mailbox.expire()
+    mailbox.scope = MailScope(folder: .archive)
+    mailbox.scope = MailScope()
+    #expect(mailbox.items.isEmpty)
+    #expect(cache.page(origin: origin, member: client.cache) == nil)
+}
 #endif

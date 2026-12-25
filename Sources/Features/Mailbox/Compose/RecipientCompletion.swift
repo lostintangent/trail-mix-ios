@@ -29,14 +29,13 @@ struct RecipientCompletion: Hashable {
         })
     }
 
-    /// Keep Mailroom order. A completion must insert exactly the one address the person picked.
-    func suggestions(from people: [Address]) -> [Address] {
-        var used = existing
-        return people.filter { person in
+    /// Mailroom matches and ranks people. Only the composer knows what's already in this field.
+    func suggestions(from people: [Person]) -> [Person] {
+        people.filter { person in
             let email = person.email
             return email.caseInsensitiveCompare(query) != .orderedSame &&
-                (try? Address.list(email)) == [Address(email: email)] &&
-                used.insert(email.lowercased()).inserted
+                !existing.contains(email.lowercased()) &&
+                (try? Address.list(email)) == [Address(email: email)]
         }
     }
 

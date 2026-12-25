@@ -16,7 +16,9 @@ enum MailAction {
     func targets(in messages: [Message], scope: MailScope, folders: [MailFolder]) -> [MessageRef] {
         switch self {
         case .mark(.seen(false)), .mark(.flagged(true)):
-            return messages.max(by: { $0.date < $1.date }).map { [$0.id] } ?? []
+            // The Mailroom returns oldest first. A saved reply can follow the newest mail.
+            let newest = messages.last { !$0.flags.draft } ?? messages.last
+            return newest.map { [$0.id] } ?? []
         case .mark(.seen(true)), .mark(.flagged(false)):
             return messages.map(\.id)
         default:

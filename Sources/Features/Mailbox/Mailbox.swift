@@ -44,6 +44,8 @@ struct MailScope: Equatable {
     var bundle: String?
     var repository: String?
 
+    var isInbox: Bool { folder == .inbox && search.isEmpty && bundle == nil }
+
     var actionFolder: Folder { search.isEmpty ? folder : .inbox }
 
     var title: String {
@@ -80,16 +82,24 @@ struct MailRows {
         }
     }
 
-    mutating func switchView(from previous: MailScope, to current: MailScope) {
+    @discardableResult
+    mutating func switchView(from previous: MailScope, to current: MailScope, inbox: [InboxItem]? = nil) -> MailLoad {
         if previous.includingRead != current.includingRead {
-            self = MailRows()
-        } else if current.unread {
+            unfiltered = nil
+            guard current.includingRead == MailScope(), let inbox else {
+                visible = []
+                return .loading
+            }
+            visible = inbox
+        }
+        if current.unread {
             unfiltered = visible
             visible = visible.filter(\.isUnread)
         } else {
             visible = unfiltered ?? visible
             unfiltered = nil
         }
+        return .ready
     }
 }
 
@@ -101,14 +111,15 @@ final class Mailbox {
         didSet {
             guard oldValue != scope else { return }
             generation += 1
-            rows.switchView(from: oldValue, to: scope)
+            loadState = rows.switchView(from: oldValue, to: scope, inbox: inbox)
             next = nil
-            loadState = oldValue.includingRead == scope.includingRead ? .ready : .loading
         }
     }
     private(set) var accounts: [Account] = []
     private(set) var folders: [MailFolder] = []
     private var rows = MailRows()
+    // Keep only the unified first page. Pending gestures are applied once, by items.
+    @ObservationIgnored private var inbox: [InboxItem]?
     var changes: [MailChange] = []
     var recentTrash: [MailChange] = []
     var items: [InboxItem] {
@@ -118,6 +129,15 @@ final class Mailbox {
     func settle(_ change: MailChange) {
         generation += 1
         rows.settle(change, in: scope)
+        if change.scope.isInbox, let inbox {
+            saveInbox(change.applying(to: inbox, in: MailScope()))
+        }
+    }
+
+    private func saveInbox(_ items: [InboxItem]) {
+        let page = InboxPage(accounts: accounts, folders: folders, rows: Array(items.prefix(50)))
+        inbox = page.rows
+        cache?.save(page, origin: client.origin, member: client.cache)
     }
 
     private(set) var next: Int?
@@ -138,6 +158,7 @@ final class Mailbox {
         if let page {
             accounts = page.accounts
             folders = page.folders
+            inbox = page.rows
             rows.visible = page.rows
         }
     }
@@ -178,10 +199,7 @@ final class Mailbox {
             var seen: Set<String> = []
             self.rows.visible = rows.filter { seen.insert($0.id).inserted }
             next = cursor
-            if current == MailScope() {
-                let page = InboxPage(accounts: listed, folders: folders, rows: Array(self.rows.visible.prefix(50)))
-                cache?.save(page, origin: client.origin, member: client.cache)
-            }
+            if current == MailScope() { saveInbox(self.rows.visible) }
             revision += 1
             loadState = .ready
         } catch {
@@ -233,6 +251,7 @@ final class Mailbox {
     func expire() {
         generation += 1
         rows = MailRows()
+        inbox = nil
         changes.removeAll()
         recentTrash.removeAll()
         originals.removeAll()

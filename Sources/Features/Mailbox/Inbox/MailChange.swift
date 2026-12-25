@@ -21,7 +21,9 @@ final class MailChange: Identifiable {
     }
 
     func applying(to items: [InboxItem], in view: MailScope) -> [InboxItem] {
-        guard scope.includingRead == view.includingRead else { return items }
+        // A move from one account’s Inbox is also visible in the unified Inbox.
+        guard scope.includingRead == view.includingRead || (scope.isInbox && view.includingRead == MailScope())
+        else { return items }
         if undoRequested {
             let present = Set(items.map(\.id))
             let missing = rows.filter { !present.contains($0.id) && (!view.unread || $0.isUnread) }

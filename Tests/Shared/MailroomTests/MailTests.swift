@@ -17,7 +17,7 @@ import Testing
     let json = #"""
     {"account":"a","path":"INBOX","uidValidity":1,"uid":17,"conversation":"c","date":"2026-10-02T01:01:01Z",
     "from":{"email":"ada@example.org"},"to":[{"email":"Sam@example.org"},{"email":"lee@example.org"}],
-    "cc":[{"email":"LEE@example.org"},{"email":"ira@example.org"}],"subject":"re[2]: Trip","preview":"","verified":false}
+    "cc":[{"email":"LEE@example.org"},{"email":"ira@example.org"}],"subject":"re[2]: Trip","preview":"","flags":{"draft":false}}
     """#
     let message = try JSONDecoder.mailroom().decode(Message.self, from: Data(json.utf8))
     let addresses = ["sam@example.org", "other@example.org"]

@@ -25,6 +25,15 @@ public struct Address: Codable, Hashable, Sendable {
     }
 }
 
+/// A ranked completion. Only the address goes into a draft or a message.
+public struct Person: Decodable, Sendable {
+    public let name: String?
+    public let email: String
+    public let avatar: String?
+
+    public var address: Address { Address(name: name, email: email) }
+}
+
 /// A UID only identifies a message within one incarnation of one folder.
 public struct MessageRef: Codable, Hashable, Sendable {
     public var folder: FolderRef { FolderRef(account: account, path: path) }
@@ -35,6 +44,8 @@ public struct MessageRef: Codable, Hashable, Sendable {
 }
 
 public struct Message: Decodable, Identifiable, Sendable {
+    public struct Flags: Decodable, Sendable { public let draft: Bool }
+    public let flags: Flags
     public var id: MessageRef { MessageRef(account: account, path: path, uidValidity: uidValidity, uid: uid) }
     public let account: String
     public let path: String
