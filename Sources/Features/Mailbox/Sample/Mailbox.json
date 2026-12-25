@@ -1,0 +1,1659 @@
+{
+  "accounts": [
+    {
+      "id": "personal",
+      "name": "Personal",
+      "address": "sam@trailmix.test",
+      "fromName": "Sam Rivera",
+      "stamp": "vermilion",
+      "provider": "demo",
+      "status": "ready",
+      "allowImagesFrom": [],
+      "lightPaperFrom": []
+    },
+    {
+      "id": "work",
+      "name": "Work",
+      "address": "sam@work.trailmix.test",
+      "fromName": "Sam Rivera",
+      "stamp": "teal",
+      "provider": "demo",
+      "status": "ready",
+      "allowImagesFrom": [],
+      "lightPaperFrom": []
+    }
+  ],
+  "threads": [
+    {
+      "summary": {
+        "id": "personal::%3Cplan.0.0%40example.com%3E",
+        "account": "personal",
+        "subject": "Re: Workers migration plan",
+        "senders": [
+          {
+            "name": "Ada Park",
+            "email": "ada@example.com"
+          },
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "preview": "The Durable Object approach looks right. Two notes on the outbox: - Store the message before the undo timer starts. - Remove the draft only after the server accepts the send. outbox.enqueue(draft, { s",
+        "date": "2026-10-12T19:35:00.000Z",
+        "count": 3,
+        "unread": 1,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<plan.0.2@example.com>",
+          "references": [
+            "<plan.0.0@example.com>",
+            "<plan.0.1@trailmix.test>"
+          ],
+          "from": {
+            "name": "Ada Park",
+            "email": "ada@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Workers migration plan",
+          "date": "2026-10-12T19:35:00.000Z",
+          "preview": "The Durable Object approach looks right. Two notes on the outbox: - Store the message before the undo timer starts. - Remove the draft only after the server accepts the send. outbox.enqueue(draft, { s",
+          "hasAttachments": false,
+          "verified": true,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 45,
+          "flags": {
+            "seen": false,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<plan.0.1@trailmix.test>",
+          "references": [
+            "<plan.0.0@example.com>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Ada Park",
+              "email": "ada@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Workers migration plan",
+          "date": "2026-10-12T11:51:28.000Z",
+          "preview": "Here is the draft plan for moving sync into one Durable Object per owner. The part I am least sure about is the outbox: when a send is undone, the draft has to come back untouched. - One Mailroom per ",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 37,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<plan.0.0@example.com>",
+          "references": [],
+          "from": {
+            "name": "Ada Park",
+            "email": "ada@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Workers migration plan",
+          "date": "2026-09-28T21:29:13.000Z",
+          "preview": "Could you write up how sync would move into the Worker? I would like to see the outbox part before we commit to it.",
+          "hasAttachments": false,
+          "verified": true,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 27,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.0.0%40example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "The Durable Object approach looks right. Two notes on the outbox:\n\n- Store the message before the undo timer starts.\n- Remove the draft only after the server accepts the send.\n\n    outbox.enqueue(draft, { sendAt: now + 10_000 })\n\nOn Mon, 12 Oct 2026 at 11:51, Sam Rivera wrote:\n> Here is the draft plan for moving sync into one Durable Object per owner. The part I am least sure about is the outbox: when a send is undone, the draft has to come back untouched.\n>\n> - One Mailroom per member, holding the index and the outbox\n> - Sync folds events from a cursor, so a cold start just resumes\n> - Undo send and send later share one schedule",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Here is the draft plan for moving sync into one Durable Object per owner. The part I am least sure about is the outbox: when a send is undone, the draft has to come back untouched.\n\n- One Mailroom per member, holding the index and the outbox\n- Sync folds events from a cursor, so a cold start just resumes\n- Undo send and send later share one schedule\n\nOn Mon, 28 Sep 2026 at 21:29, Ada Park wrote:\n> Could you write up how sync would move into the Worker? I would like to see the outbox part before we commit to it.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Could you write up how sync would move into the Worker? I would like to see the outbox part before we commit to it.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Cphotos.0.0%40example.org%3E",
+        "account": "personal",
+        "subject": "Trip photos",
+        "senders": [
+          {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "preview": "Here are the ones from the ridge. The second is my favorite of the whole week.",
+        "date": "2026-10-12T18:09:29.000Z",
+        "count": 1,
+        "unread": 1,
+        "flagged": true,
+        "hasAttachments": true
+      },
+      "messages": [
+        {
+          "messageId": "<photos.0.0@example.org>",
+          "references": [],
+          "from": {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Trip photos",
+          "date": "2026-10-12T18:09:29.000Z",
+          "preview": "Here are the ones from the ridge. The second is my favorite of the whole week.",
+          "hasAttachments": true,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 41,
+          "flags": {
+            "seen": false,
+            "flagged": true,
+            "draft": false
+          },
+          "conversation": "personal::%3Cphotos.0.0%40example.org%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Here are the ones from the ridge. The second is my favorite of the whole week.",
+          "headers": [],
+          "attachments": [
+            {
+              "name": "ridge.png",
+              "id": "0",
+              "type": "image/png",
+              "size": 48168
+            },
+            {
+              "name": "lake.png",
+              "id": "1",
+              "type": "image/png",
+              "size": 48168
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Cweekly.0.0%40kernelweekly.example.com%3E",
+        "account": "personal",
+        "subject": "Issue 212: what QUIC changed",
+        "senders": [
+          {
+            "name": "Kernel Weekly",
+            "email": "hello@kernelweekly.example.com"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "preview": "This week: what QUIC changed, connection migration in practice, and a long read on congestion control. Connection migration in practice A phone that moves from Wi-Fi to cellular keeps its QUIC connect",
+        "date": "2026-10-12T17:19:45.000Z",
+        "count": 1,
+        "unread": 1,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<weekly.0.0@kernelweekly.example.com>",
+          "references": [],
+          "from": {
+            "name": "Kernel Weekly",
+            "email": "hello@kernelweekly.example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Issue 212: what QUIC changed",
+          "date": "2026-10-12T17:19:45.000Z",
+          "preview": "This week: what QUIC changed, connection migration in practice, and a long read on congestion control. Connection migration in practice A phone that moves from Wi-Fi to cellular keeps its QUIC connect",
+          "hasAttachments": false,
+          "verified": true,
+          "list": {
+            "id": "weekly.kernelweekly.example.com",
+            "unsubscribe": "<https://kernelweekly.example.com/unsubscribe?u=demo>, <mailto:leave@kernelweekly.example.com>"
+          },
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 40,
+          "flags": {
+            "seen": false,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cweekly.0.0%40kernelweekly.example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "This week: what QUIC changed, connection migration in practice, and a long read on congestion control.\n\nConnection migration in practice\nA phone that moves from Wi-Fi to cellular keeps its QUIC connection, because the connection is named by an ID rather than by an address. The catch is in the middle boxes that still expect the old way.\n\nA long read on congestion control\nWhy a slow start is not slow, and how the congestion window grows back after a loss. The second half is a careful tour of pacing.\n\nYou are receiving this because you subscribed to Kernel Weekly.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Clunch.0.0%40example.net%3E",
+        "account": "personal",
+        "subject": "Lunch Thursday?",
+        "senders": [
+          {
+            "name": "Jonas Weber",
+            "email": "jonas@example.net"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "preview": "There is a new place by the station that does a proper set lunch. Thursday at 12:30? Jonas Weber",
+        "date": "2026-10-12T14:23:05.000Z",
+        "count": 1,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<lunch.0.0@example.net>",
+          "references": [],
+          "from": {
+            "name": "Jonas Weber",
+            "email": "jonas@example.net"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Lunch Thursday?",
+          "date": "2026-10-12T14:23:05.000Z",
+          "preview": "There is a new place by the station that does a proper set lunch. Thursday at 12:30? Jonas Weber",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 38,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Clunch.0.0%40example.net%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "There is a new place by the station that does a proper set lunch. Thursday at 12:30?\n\nJonas Weber",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Ctrip.0.0%40example.org%3E",
+        "account": "personal",
+        "subject": "Re: Ridge trip: who's bringing what",
+        "senders": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          },
+          {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          {
+            "name": "Hana Sato",
+            "email": "hana@example.org"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          },
+          {
+            "name": "Hana Sato",
+            "email": "hana@example.org"
+          }
+        ],
+        "preview": "Great. See you all at 7 at the station.",
+        "date": "2026-10-12T08:11:38.000Z",
+        "count": 7,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<trip.0.6@trailmix.test>",
+          "references": [
+            "<trip.0.0@example.org>",
+            "<trip.0.1@example.com>",
+            "<trip.0.2@trailmix.test>",
+            "<trip.0.3@example.org>",
+            "<trip.0.4@example.org>",
+            "<trip.0.5@example.com>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            },
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-12T08:11:38.000Z",
+          "preview": "Great. See you all at 7 at the station.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 36,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.5@example.com>",
+          "references": [
+            "<trip.0.0@example.org>",
+            "<trip.0.1@example.com>",
+            "<trip.0.2@trailmix.test>",
+            "<trip.0.3@example.org>",
+            "<trip.0.4@example.org>"
+          ],
+          "from": {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            },
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-12T02:52:52.000Z",
+          "preview": "Noon works. I will print the trail map, since there is no signal past the lake.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 35,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.4@example.org>",
+          "references": [
+            "<trip.0.0@example.org>",
+            "<trip.0.1@example.com>",
+            "<trip.0.2@trailmix.test>",
+            "<trip.0.3@example.org>"
+          ],
+          "from": {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            },
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-11T08:00:29.000Z",
+          "preview": "Perfect. The forecast says clear until Sunday afternoon, so let us be off the ridge by noon.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 33,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.3@example.org>",
+          "references": [
+            "<trip.0.0@example.org>",
+            "<trip.0.1@example.com>",
+            "<trip.0.2@trailmix.test>"
+          ],
+          "from": {
+            "name": "Hana Sato",
+            "email": "hana@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            },
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            },
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-10T15:48:42.000Z",
+          "preview": "Count me in for the car. I will bring breakfast for both mornings.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 32,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.2@trailmix.test>",
+          "references": [
+            "<trip.0.0@example.org>",
+            "<trip.0.1@example.com>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            },
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-08T06:16:27.000Z",
+          "preview": "I have the canister and a spare headlamp. I can drive from the station at 7.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 30,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.1@example.com>",
+          "references": [
+            "<trip.0.0@example.org>"
+          ],
+          "from": {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            },
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Ridge trip: who's bringing what",
+          "date": "2026-10-06T04:53:51.000Z",
+          "preview": "I will take the stove and fuel. Who has the bear canister?",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 29,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        },
+        {
+          "messageId": "<trip.0.0@example.org>",
+          "references": [],
+          "from": {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            },
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            },
+            {
+              "name": "Hana Sato",
+              "email": "hana@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Ridge trip: who's bringing what",
+          "date": "2026-10-03T05:18:05.000Z",
+          "preview": "Trip is on for the 14th. Let us split the gear so nobody carries two stoves. I can bring the tent and the water filter.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 28,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Ctrip.0.0%40example.org%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Great. See you all at 7 at the station.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Noon works. I will print the trail map, since there is no signal past the lake.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Perfect. The forecast says clear until Sunday afternoon, so let us be off the ridge by noon.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Count me in for the car. I will bring breakfast for both mornings.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "I have the canister and a spare headlamp. I can drive from the station at 7.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "I will take the stove and fuel. Who has the bear canister?",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Trip is on for the 14th. Let us split the gear so nobody carries two stoves. I can bring the tent and the water filter.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Cplan.1.0%40example.org%3E",
+        "account": "personal",
+        "subject": "Re: Sync service rewrite",
+        "senders": [
+          {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          }
+        ],
+        "preview": "Thanks for writing this up. This reads well. Two things before we start: - Store the cursor only after the fold is stored. - Log every start-over, so we can see how often it happens. sync.resume(folde",
+        "date": "2026-09-21T15:36:22.000Z",
+        "count": 3,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<plan.1.2@example.org>",
+          "references": [
+            "<plan.1.0@example.org>",
+            "<plan.1.1@trailmix.test>"
+          ],
+          "from": {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Sync service rewrite",
+          "date": "2026-09-21T15:36:22.000Z",
+          "preview": "Thanks for writing this up. This reads well. Two things before we start: - Store the cursor only after the fold is stored. - Log every start-over, so we can see how often it happens. sync.resume(folde",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 24,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.1.0%40example.org%3E"
+        },
+        {
+          "messageId": "<plan.1.1@trailmix.test>",
+          "references": [
+            "<plan.1.0@example.org>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Mina Okafor",
+              "email": "mina@example.org"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Sync service rewrite",
+          "date": "2026-09-17T17:44:04.000Z",
+          "preview": "Here is a first pass at the plan for rewriting sync around one cursor per folder. The part I am least sure about is a cursor that outlives its folder, as when another device renames it. - Each folder ",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 16,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.1.0%40example.org%3E"
+        },
+        {
+          "messageId": "<plan.1.0@example.org>",
+          "references": [],
+          "from": {
+            "name": "Mina Okafor",
+            "email": "mina@example.org"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Sync service rewrite",
+          "date": "2026-09-12T19:02:15.000Z",
+          "preview": "Could you sketch how sync would work if we rewrote it around cursors? I would like to see how a reconnect resumes before we start.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 6,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Cplan.1.0%40example.org%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Thanks for writing this up. This reads well. Two things before we start:\n\n- Store the cursor only after the fold is stored.\n- Log every start-over, so we can see how often it happens.\n\n    sync.resume(folder, { from: cursor })\n\nOn Thu, 17 Sep 2026 at 17:44, Sam Rivera wrote:\n> Here is a first pass at the plan for rewriting sync around one cursor per folder. The part I am least sure about is a cursor that outlives its folder, as when another device renames it.\n>\n> - Each folder keeps its own cursor and UIDVALIDITY\n> - A reconnect resumes from the stored cursor\n> - A changed UIDVALIDITY starts that folder over",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Here is a first pass at the plan for rewriting sync around one cursor per folder. The part I am least sure about is a cursor that outlives its folder, as when another device renames it.\n\n- Each folder keeps its own cursor and UIDVALIDITY\n- A reconnect resumes from the stored cursor\n- A changed UIDVALIDITY starts that folder over\n\nOn Sat, 12 Sep 2026 at 19:02, Mina Okafor wrote:\n> Could you sketch how sync would work if we rewrote it around cursors? I would like to see how a reconnect resumes before we start.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Could you sketch how sync would work if we rewrote it around cursors? I would like to see how a reconnect resumes before we start.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "personal::%3Clunch.1.0%40example.com%3E",
+        "account": "personal",
+        "subject": "Re: Coffee this week?",
+        "senders": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          }
+        ],
+        "preview": "Sounds good. Wednesday at 10 is good. I will save us a table.",
+        "date": "2026-09-20T04:34:08.000Z",
+        "count": 2,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<lunch.1.1@trailmix.test>",
+          "references": [
+            "<lunch.1.0@example.com>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Theo Lindqvist",
+              "email": "theo@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Coffee this week?",
+          "date": "2026-09-20T04:34:08.000Z",
+          "preview": "Sounds good. Wednesday at 10 is good. I will save us a table.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 21,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Clunch.1.0%40example.com%3E"
+        },
+        {
+          "messageId": "<lunch.1.0@example.com>",
+          "references": [],
+          "from": {
+            "name": "Theo Lindqvist",
+            "email": "theo@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Coffee this week?",
+          "date": "2026-09-18T03:38:33.000Z",
+          "preview": "I am near your office on Wednesday. Coffee at 10 at the corner place? Theo Lindqvist",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "personal",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 17,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "personal::%3Clunch.1.0%40example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Sounds good. Wednesday at 10 is good. I will save us a table.\n\nOn Fri, 18 Sep 2026 at 03:38, Theo Lindqvist wrote:\n> I am near your office on Wednesday. Coffee at 10 at the corner place?\n>\n> Theo Lindqvist",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "I am near your office on Wednesday. Coffee at 10 at the corner place?\n\nTheo Lindqvist",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Cq4.0.0%40example.com%3E",
+        "account": "work",
+        "subject": "Re: Q4 planning",
+        "senders": [
+          {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          },
+          {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          },
+          {
+            "name": "Priya Raman",
+            "email": "priya@example.com"
+          },
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          },
+          {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          },
+          {
+            "name": "Priya Raman",
+            "email": "priya@example.com"
+          }
+        ],
+        "preview": "Sounds right. I will set up the kickoff for Monday.",
+        "date": "2026-10-12T19:35:00.000Z",
+        "count": 6,
+        "unread": 1,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<q4.0.5@example.net>",
+          "references": [
+            "<q4.0.0@example.com>",
+            "<q4.0.1@example.net>",
+            "<q4.0.2@work.trailmix.test>",
+            "<q4.0.3@example.com>",
+            "<q4.0.4@example.com>"
+          ],
+          "from": {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            },
+            {
+              "name": "Sofia Marín",
+              "email": "sofia@example.com"
+            },
+            {
+              "name": "Priya Raman",
+              "email": "priya@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Q4 planning",
+          "date": "2026-10-12T19:35:00.000Z",
+          "preview": "Sounds right. I will set up the kickoff for Monday.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 45,
+          "flags": {
+            "seen": false,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<q4.0.4@example.com>",
+          "references": [
+            "<q4.0.0@example.com>",
+            "<q4.0.1@example.net>",
+            "<q4.0.2@work.trailmix.test>",
+            "<q4.0.3@example.com>"
+          ],
+          "from": {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            },
+            {
+              "name": "Kwame Mensah",
+              "email": "kwame@example.net"
+            },
+            {
+              "name": "Priya Raman",
+              "email": "priya@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Q4 planning",
+          "date": "2026-10-12T17:19:45.000Z",
+          "preview": "Agreed. Mobile layout first, then the sync rewrite. I will share the final plan on Friday.",
+          "hasAttachments": false,
+          "verified": true,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 40,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<q4.0.3@example.com>",
+          "references": [
+            "<q4.0.0@example.com>",
+            "<q4.0.1@example.net>",
+            "<q4.0.2@work.trailmix.test>"
+          ],
+          "from": {
+            "name": "Priya Raman",
+            "email": "priya@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            },
+            {
+              "name": "Sofia Marín",
+              "email": "sofia@example.com"
+            },
+            {
+              "name": "Kwame Mensah",
+              "email": "kwame@example.net"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Q4 planning",
+          "date": "2026-10-12T14:23:05.000Z",
+          "preview": "Design needs a week for the mobile layout before anything ships. Can we put that first?",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 38,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<q4.0.2@work.trailmix.test>",
+          "references": [
+            "<q4.0.0@example.com>",
+            "<q4.0.1@example.net>"
+          ],
+          "from": {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          },
+          "to": [
+            {
+              "name": "Sofia Marín",
+              "email": "sofia@example.com"
+            },
+            {
+              "name": "Kwame Mensah",
+              "email": "kwame@example.net"
+            },
+            {
+              "name": "Priya Raman",
+              "email": "priya@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Q4 planning",
+          "date": "2026-10-12T11:51:28.000Z",
+          "preview": "Added mine. The sync rewrite overlaps with yours, so I merged them into one line.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "Sent",
+          "uidValidity": 1,
+          "uid": 37,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<q4.0.1@example.net>",
+          "references": [
+            "<q4.0.0@example.com>"
+          ],
+          "from": {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            },
+            {
+              "name": "Sofia Marín",
+              "email": "sofia@example.com"
+            },
+            {
+              "name": "Priya Raman",
+              "email": "priya@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Re: Q4 planning",
+          "date": "2026-10-12T08:11:38.000Z",
+          "preview": "Mine are in: the sync rewrite, the on-call handover, and the billing export.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 36,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        },
+        {
+          "messageId": "<q4.0.0@example.com>",
+          "references": [],
+          "from": {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            },
+            {
+              "name": "Kwame Mensah",
+              "email": "kwame@example.net"
+            },
+            {
+              "name": "Priya Raman",
+              "email": "priya@example.com"
+            }
+          ],
+          "cc": [],
+          "subject": "Q4 planning",
+          "date": "2026-10-12T02:52:52.000Z",
+          "preview": "Let us settle the plan this week. Please add your top three priorities to the doc by Wednesday.",
+          "hasAttachments": false,
+          "verified": true,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 35,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cq4.0.0%40example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Sounds right. I will set up the kickoff for Monday.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Agreed. Mobile layout first, then the sync rewrite. I will share the final plan on Friday.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Design needs a week for the mobile layout before anything ships. Can we put that first?",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Added mine. The sync rewrite overlaps with yours, so I merged them into one line.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Mine are in: the sync rewrite, the on-call handover, and the billing export.",
+          "headers": [],
+          "attachments": []
+        },
+        {
+          "text": "Let us settle the plan this week. Please add your top three priorities to the doc by Wednesday.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Cinvoice.0.0%40fieldnote.example.com%3E",
+        "account": "work",
+        "subject": "Invoice for October",
+        "senders": [
+          {
+            "name": "Fieldnote Studio",
+            "email": "billing@fieldnote.example.com"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "preview": "Invoice INV-2071 is ready. Payment is due within 14 days. The PDF is attached. Thank you for working with us.",
+        "date": "2026-10-12T19:07:26.000Z",
+        "count": 1,
+        "unread": 1,
+        "flagged": false,
+        "hasAttachments": true
+      },
+      "messages": [
+        {
+          "messageId": "<invoice.0.0@fieldnote.example.com>",
+          "references": [],
+          "from": {
+            "name": "Fieldnote Studio",
+            "email": "billing@fieldnote.example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Invoice for October",
+          "date": "2026-10-12T19:07:26.000Z",
+          "preview": "Invoice INV-2071 is ready. Payment is due within 14 days. The PDF is attached. Thank you for working with us.",
+          "hasAttachments": true,
+          "verified": true,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 43,
+          "flags": {
+            "seen": false,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cinvoice.0.0%40fieldnote.example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Invoice INV-2071 is ready. Payment is due within 14 days.\n\nThe PDF is attached. Thank you for working with us.",
+          "headers": [],
+          "attachments": [
+            {
+              "name": "INV-2071.pdf",
+              "id": "0",
+              "type": "application/pdf",
+              "size": 632
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Creview.0.0%40example.com%3E",
+        "account": "work",
+        "subject": "Design review notes",
+        "senders": [
+          {
+            "name": "Priya Raman",
+            "email": "priya@example.com"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "preview": "Notes from today’s review: - Keep the list rows one fixed height - Stamps mark the account in unified views - The reader opens on the newest message I will turn these into issues tomorrow.",
+        "date": "2026-10-12T18:09:29.000Z",
+        "count": 1,
+        "unread": 0,
+        "flagged": true,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<review.0.0@example.com>",
+          "references": [],
+          "from": {
+            "name": "Priya Raman",
+            "email": "priya@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Design review notes",
+          "date": "2026-10-12T18:09:29.000Z",
+          "preview": "Notes from today’s review: - Keep the list rows one fixed height - Stamps mark the account in unified views - The reader opens on the newest message I will turn these into issues tomorrow.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 41,
+          "flags": {
+            "seen": true,
+            "flagged": true,
+            "draft": false
+          },
+          "conversation": "work::%3Creview.0.0%40example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Notes from today’s review:\n\n- Keep the list rows one fixed height\n- Stamps mark the account in unified views\n- The reader opens on the newest message\n\nI will turn these into issues tomorrow.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Cstandup.0.0%40example.net%3E",
+        "account": "work",
+        "subject": "Standup moved to 10:00",
+        "senders": [
+          {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "preview": "Tomorrow’s standup moves to 10:00 so we can join the vendor call at 9.",
+        "date": "2026-10-12T16:07:38.000Z",
+        "count": 1,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<standup.0.0@example.net>",
+          "references": [],
+          "from": {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Standup moved to 10:00",
+          "date": "2026-10-12T16:07:38.000Z",
+          "preview": "Tomorrow’s standup moves to 10:00 so we can join the vendor call at 9.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 39,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Cstandup.0.0%40example.net%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Tomorrow’s standup moves to 10:00 so we can join the vendor call at 9.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Creview.1.0%40example.net%3E",
+        "account": "work",
+        "subject": "Notes from the review",
+        "senders": [
+          {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "preview": "Notes from this morning’s review: - Search shows matches as it is typed - Undo send waits ten seconds - The composer saves a draft at every pause Shout if I missed anything.",
+        "date": "2026-10-08T06:16:27.000Z",
+        "count": 1,
+        "unread": 0,
+        "flagged": false,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<review.1.0@example.net>",
+          "references": [],
+          "from": {
+            "name": "Kwame Mensah",
+            "email": "kwame@example.net"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Notes from the review",
+          "date": "2026-10-08T06:16:27.000Z",
+          "preview": "Notes from this morning’s review: - Search shows matches as it is typed - Undo send waits ten seconds - The composer saves a draft at every pause Shout if I missed anything.",
+          "hasAttachments": false,
+          "verified": false,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 30,
+          "flags": {
+            "seen": true,
+            "flagged": false,
+            "draft": false
+          },
+          "conversation": "work::%3Creview.1.0%40example.net%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Notes from this morning’s review:\n\n- Search shows matches as it is typed\n- Undo send waits ten seconds\n- The composer saves a draft at every pause\n\nShout if I missed anything.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "summary": {
+        "id": "work::%3Cstandup.1.0%40example.com%3E",
+        "account": "work",
+        "subject": "Standup moved to 9:30",
+        "senders": [
+          {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          }
+        ],
+        "recipients": [
+          {
+            "name": "Sam Rivera",
+            "email": "sam@work.trailmix.test"
+          }
+        ],
+        "preview": "Tomorrow’s standup moves to 9:30, since the room is booked from 10.",
+        "date": "2026-10-03T05:18:05.000Z",
+        "count": 1,
+        "unread": 1,
+        "flagged": true,
+        "hasAttachments": false
+      },
+      "messages": [
+        {
+          "messageId": "<standup.1.0@example.com>",
+          "references": [],
+          "from": {
+            "name": "Sofia Marín",
+            "email": "sofia@example.com"
+          },
+          "to": [
+            {
+              "name": "Sam Rivera",
+              "email": "sam@work.trailmix.test"
+            }
+          ],
+          "cc": [],
+          "subject": "Standup moved to 9:30",
+          "date": "2026-10-03T05:18:05.000Z",
+          "preview": "Tomorrow’s standup moves to 9:30, since the room is booked from 10.",
+          "hasAttachments": false,
+          "verified": true,
+          "account": "work",
+          "path": "INBOX",
+          "uidValidity": 1,
+          "uid": 28,
+          "flags": {
+            "seen": false,
+            "flagged": true,
+            "draft": false
+          },
+          "conversation": "work::%3Cstandup.1.0%40example.com%3E"
+        }
+      ],
+      "bodies": [
+        {
+          "text": "Tomorrow’s standup moves to 9:30, since the room is booked from 10.",
+          "headers": [],
+          "attachments": []
+        }
+      ]
+    }
+  ]
+}
