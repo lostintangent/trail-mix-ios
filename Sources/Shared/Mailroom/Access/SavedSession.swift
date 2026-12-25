@@ -93,17 +93,24 @@ struct SessionKeychain: SessionStore {
 }
 
 extension MailroomClient {
-    public static func restore() async throws -> Self? {
-        try await restore(from: SessionKeychain(), configuration: .ephemeral)
+    public static func restore(preview: @MainActor @Sendable (Self) -> Void = { _ in }) async throws -> Self? {
+        try await restore(from: SessionKeychain(), configuration: .ephemeral, preview: preview)
     }
 
-    static func restore(from store: any SessionStore, configuration: URLSessionConfiguration) async throws -> Self? {
+    static func restore(from store: any SessionStore, configuration: URLSessionConfiguration,
+                        preview: @MainActor @Sendable (Self) -> Void = { _ in }) async throws -> Self? {
         guard let session = try store.read() else { return nil }
         let service = try session.service(configuration: configuration)
         let grant = AccessGrant(service: service, session: session, store: store)
         do {
-            let client = try await Self(personal: grant)
-            guard client.cache == session.cache else { throw MailroomError.sessionChanged }
+            let client = Self(resuming: grant, cache: session.cache)
+            await preview(client)
+            #if DEBUG && targetEnvironment(simulator)
+            if client.origin == SessionKeychain.testOrigin && UserDefaults.standard.bool(forKey: "TestOffline") {
+                throw URLError(.notConnectedToInternet)
+            }
+            #endif
+            try await client.verifyIdentity()
             return client
         } catch MailroomError.signInRequired {
             try store.clear()

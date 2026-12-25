@@ -136,4 +136,35 @@ func oneSimulatedDeliveryCanBeTrashedAndRestoredByReference() async throws {
         #expect(restored.first?.to.path == original.path)
     }
 }
+
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func forwardingCarriesTheOriginalAndOnlyTheChosenFiles() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let client = try await MailroomClient.localDemo(port: port)
+    let results = try await client.search("Invoice for October")
+    let row = try #require(results.items.first)
+    let messages = try await client.conversation(row.id)
+    let original = try #require(messages.first { $0.subject == "Invoice for October" })
+    let body = try await client.body(original.id)
+    let file = try #require(body.attachments.first)
+    let input = DraftInput(account: original.account, to: [], subject: "Fwd: Invoice for October",
+                           markdown: "See attached.", forwards: original.id,
+                           attachments: [.init(in: original.id, id: file.id)])
+    let ref = try await client.saveDraft(DraftSave(input: input), isAgain: false)
+    let saved = try await client.body(ref)
+    #expect(saved.text?.contains("See attached.") == true)
+    #expect(saved.text?.contains("Fieldnote Studio") == true)
+    let savedFile = try #require(saved.attachments.first)
+    #expect(savedFile.name == file.name)
+    let copy = try await client.attachment(savedFile, in: ref)
+    let bytes = try await client.attachment(file, in: original.id)
+    #expect(copy == bytes)
+
+    let stripped = DraftInput(account: original.account, to: [], subject: input.subject,
+                              markdown: "No attachment.", forwards: original.id)
+    let revised = try await client.saveDraft(DraftSave(input: stripped, replaces: ref), isAgain: false)
+    let result = try await client.body(revised)
+    #expect(result.attachments.isEmpty)
+    #expect(result.text?.contains("Fieldnote Studio") == true)
+}
 #endif

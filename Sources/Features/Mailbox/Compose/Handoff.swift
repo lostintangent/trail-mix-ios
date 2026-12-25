@@ -30,8 +30,10 @@ extension Draft {
         guard reference == nil || reference?.account == account else { throw Problem.sender }
         guard let recipients = try? Address.list(to), !forSending || !recipients.isEmpty else { throw Problem.recipient }
         guard let copies = try? Address.list(cc) else { throw Problem.copies }
+        guard forward == nil || (parent == nil && forward?.message.account == account) else { throw Problem.sender }
+        let files = forward?.files.map { DraftInput.SavedAttachment(in: $0.source, id: $0.id) } ?? []
         return DraftInput(account: account, to: recipients, cc: copies, subject: subject,
-                          markdown: markdown, inReplyTo: parent)
+                          markdown: markdown, inReplyTo: parent, forwards: forward?.message, attachments: files)
     }
 
     /// Commit before making a request. If persistence fails, keep the previous operation intact.

@@ -25,7 +25,7 @@ struct Composer: View {
                 if let account = accounts.first(where: { $0.id == draft.account }) {
                     HStack {
                         Text("From").foregroundStyle(.secondary)
-                        if draft.parent == nil && draft.reference == nil {
+                        if draft.parent == nil && draft.forward == nil && draft.reference == nil {
                             Menu {
                                 Picker("From", selection: binding(\.account)) {
                                     ForEach(accounts) { account in Text(account.address).tag(account.id) }
@@ -79,9 +79,12 @@ struct Composer: View {
                     .focused($focus, equals: .message)
                     .padding(.horizontal, -5)
                     .padding(.top, 5)
+                if let original = draft.forward {
+                    forwardedMessage(original)
+                }
             }
             .padding(.horizontal, 20)
-            .navigationTitle(draft.parent == nil ? "New Message" : "Reply")
+            .navigationTitle(draft.forward != nil ? "Forward" : draft.parent == nil ? "New Message" : "Reply")
             .navigationSubtitle(failed ? "Not Saved" : connecting ? "Connecting…" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -127,6 +130,38 @@ struct Composer: View {
                 focus = draft.to.isEmpty ? .to : .message
             }
         }
+    }
+
+    private func forwardedMessage(_ original: Forward) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            HStack {
+                Label(original.from, systemImage: "arrowshape.turn.up.right")
+                    .fontWeight(.medium)
+                Spacer()
+                MailDate(date: original.date)
+            }
+            Text(original.subject).foregroundStyle(.secondary)
+            if !original.files.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(original.files) { file in
+                            Button {
+                                draft.forward?.files.removeAll { $0.id == file.id }
+                                save()
+                            } label: {
+                                Label(file.name, systemImage: "xmark.circle.fill")
+                            }
+                            .accessibilityLabel("Remove \(file.name)")
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+        }
+        .lineLimit(1)
+        .font(.subheadline)
+        .padding(.bottom, 8)
     }
 
     private func recipients(_ title: String, value: Binding<String>) -> some View {

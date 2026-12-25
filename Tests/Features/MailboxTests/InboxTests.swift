@@ -55,3 +55,46 @@ struct SampleMailbox: Decodable {
         #expect(action.targets(in: messages, scope: MailScope(), folders: []) == messages.map(\.id))
     }
 }
+
+@Test func unreadIsImmediateAndReversibleWhileTheServerChecksTheFolder() throws {
+    let threads = try SampleMailbox.load().threads
+    let all = threads.map { InboxItem.conversation($0.summary) }
+    var rows = MailRows()
+    rows.visible = all
+    let unread = MailScope(unread: true)
+    rows.switchView(from: MailScope(), to: unread)
+    #expect(rows.visible.map(\.id) == threads.map(\.summary).filter { $0.unread > 0 }.map(\.id))
+    rows.visible = []
+    rows.switchView(from: unread, to: MailScope())
+    #expect(rows.visible.map(\.id) == all.map(\.id))
+    rows.switchView(from: MailScope(), to: unread)
+    rows.switchView(from: unread, to: MailScope(folder: .sent))
+    #expect(rows.visible.isEmpty)
+    rows.switchView(from: MailScope(folder: .sent), to: MailScope())
+    #expect(rows.visible.isEmpty)
+}
+
+@Test func theSavedInboxIsBoundToItsDeploymentAndMemberAndClearsOnSignOut() throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appending(path: "Inbox.store")
+    let fixture = try SampleMailbox.load()
+    let origin = try #require(URL(string: "https://mail.example"))
+    let other = try #require(URL(string: "https://other.example"))
+    let bundle = try JSONDecoder.mailroom().decode(InboxItem.self, from: Data(#"""
+    {"kind":"bundle","id":"abc","repository":"studio/test","account":"a","date":"2026-09-17T11:51:00Z",
+     "newest":{"title":"One issue","kind":"issue"},"threads":1,"count":1,"unread":1,"flagged":false}
+    """#.utf8))
+    let messages = fixture.threads.map { InboxItem.conversation($0.summary) } + [bundle]
+    let page = InboxPage(accounts: fixture.accounts, folders: [], rows: messages)
+    try InboxCache(at: url).save(page, origin: origin, member: "member")
+    let disk = try InboxCache(at: url)
+    #expect(disk.page(origin: other, member: "member") == nil)
+    #expect(disk.page(origin: origin, member: "another") == nil)
+    let restored = try #require(disk.page(origin: origin, member: "member"))
+    #expect(restored.rows.map(\.id) == messages.map(\.id))
+    #expect(restored.accounts.map(\.id) == fixture.accounts.map(\.id))
+    disk.clear()
+    #expect(try InboxCache(at: url).page(origin: origin, member: "member") == nil)
+}

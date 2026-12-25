@@ -8,7 +8,7 @@ struct ConversationRow: View {
     let unread: Bool
     let flagged: Bool
     let showStamp: Bool
-    let client: MailroomClient
+    let client: MailroomClient?
     var hasDraft = false
     @Environment(\.dynamicTypeSize) private var typeSize
 

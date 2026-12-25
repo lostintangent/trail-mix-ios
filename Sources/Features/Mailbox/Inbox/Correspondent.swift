@@ -18,7 +18,7 @@ extension Account {
 struct Correspondent: View {
     let address: Address
     var stamp: Account?
-    let client: MailroomClient
+    let client: MailroomClient?
     let avatar: String?
     @Environment(AvatarStore.self) private var store
     @State private var portrait: UIImage?
@@ -58,9 +58,9 @@ struct Correspondent: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: avatar) {
+        .task(id: client == nil ? nil : avatar) {
             portrait = nil
-            guard let avatar else { return }
+            guard let avatar, let client else { return }
             let picture = await store.picture(for: avatar, client: client)
             if !Task.isCancelled { portrait = picture }
         }

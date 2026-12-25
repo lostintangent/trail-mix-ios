@@ -5,6 +5,7 @@ import SwiftUI
 
 struct Inbox: View {
     @Bindable var mailbox: Mailbox
+    let connected: Bool
     let disconnect: () -> Void
     @Query private var records: [Draft]
     private var drafts: [Draft] { records.filter { $0.handoff == nil } }
@@ -19,10 +20,10 @@ struct Inbox: View {
     @State private var pendingTrash: [InboxItem] = []
     @State private var composer: Draft?
     @State private var showingDrafts = false
-    @State private var hasRail = false
 
-    init(mailbox: Mailbox, disconnect: @escaping () -> Void) {
+    init(mailbox: Mailbox, connected: Bool, disconnect: @escaping () -> Void) {
         self.mailbox = mailbox
+        self.connected = connected
         self.disconnect = disconnect
         _records = Query(Draft.matching(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache))
     }
@@ -44,7 +45,8 @@ struct Inbox: View {
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $column) {
-            List(selection: selection) {
+            // List can select even a plain text row in a split view. The saved page is read-only.
+            List(selection: connected ? selection : nil) {
                 ForEach(mailbox.items) { row in
                     item(row).listRowInsets(.vertical, 9)
                 }
@@ -59,26 +61,26 @@ struct Inbox: View {
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
             .accessibilityIdentifier("conversationList")
+            .searchable(text: connected ? $mailbox.scope.search : .constant(""), placement: .toolbar, prompt: "Search All Mail")
+            .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
             .navigationSubtitle(mailbox.subtitle)
-            .toolbar(hasRail ? .automatic : .hidden, for: .navigationBar)
-            .safeAreaBar(edge: .top) { if !hasRail { header } }
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(.inline)
             .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 400)
-            .searchable(text: $mailbox.scope.search, placement: .toolbar, prompt: "Search All Mail")
+            .refreshable { if connected { await mailbox.refresh() } }
             .toolbar { listToolbar }
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .environment(\.editMode, $editMode)
             .onChange(of: editMode) { checked.removeAll() }
             .onChange(of: mailbox.items.map(\.id)) { checked.formIntersection(mailbox.items.map(\.id)) }
-            .refreshable { await mailbox.refresh() }
             .navigationDestination(isPresented: $showingDrafts) {
                 DraftList(drafts: drafts) { composer = $0 }
             }
         } detail: {
-            if let selected, !mailbox.expired {
+            if connected, let selected, !mailbox.expired {
                 ConversationReader(
                     mailbox: mailbox, id: selected, revision: mailbox.revision,
-                    reply: existingReply(selected), compose: compose, resume: { composer = $0 },
+                    reply: existingReply(selected), compose: compose, forward: forward, resume: { composer = $0 },
                     close: closeReader
                 )
                 .id(selected)
@@ -87,10 +89,9 @@ struct Inbox: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .background { VerticalBarReader(hasRail: $hasRail) }
         .environment(avatars)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !mailbox.expired {
+            if connected && !mailbox.expired {
                 VStack(spacing: 8) {
                     ForEach(records.filter { $0.handoff != nil }) { draft in
                         DeliveryBar(draft: draft, mailbox: mailbox) { restored in
@@ -103,13 +104,14 @@ struct Inbox: View {
         .onChange(of: column) {
             if width == .compact && column == .sidebar { selected = nil }
         }
-        .task(id: mailbox.scope) {
+        .task(id: connected ? mailbox.scope : nil) {
+            guard connected else { return }
             closeReader()
             editMode = .inactive
             await mailbox.changeScope()
         }
-        .task(id: scene) {
-            if scene == .active { await mailbox.watch() }
+        .task(id: connected ? scene : nil) {
+            if connected && scene == .active { await mailbox.watch() }
         }
         .sheet(item: $composer) { draft in
             Composer(draft: draft, mailbox: mailbox)
@@ -139,6 +141,15 @@ struct Inbox: View {
                          account: account, reply: message, own: mailbox.accounts.map(\.address), all: all, replyTo: replyTo)
     }
 
+    private func forward(_ message: Message, body: MessageBody) {
+        let draft = Draft(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache,
+                          account: message.account)
+        let original = Forward(message, body: body)
+        draft.forward = original
+        draft.subject = original.title
+        composer = draft
+    }
+
     @ViewBuilder
     private func item(_ row: InboxItem) -> some View {
         switch row {
@@ -146,10 +157,12 @@ struct Inbox: View {
             if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
                 let label = ConversationRow(row: summary, account: account, unread: summary.unread > 0,
                     flagged: summary.flagged, showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
-                    client: mailbox.client,
+                    client: connected ? mailbox.client : nil,
                     hasDraft: existingReply(summary.id) != nil)
                 Group {
-                    if editMode.isEditing {
+                    if !connected {
+                        label
+                    } else if editMode.isEditing {
                         label.tag(row.id)
                     } else {
                         NavigationLink(value: summary.id) { label.contentShape(.rect) }
@@ -164,7 +177,9 @@ struct Inbox: View {
             }
         case .bundle(let bundle):
             Group {
-                if editMode.isEditing {
+                if !connected {
+                    BundleRow(bundle: bundle)
+                } else if editMode.isEditing {
                     BundleRow(bundle: bundle).tag(row.id)
                 } else {
                     Button {
@@ -217,65 +232,18 @@ struct Inbox: View {
         }
     }
 
-    // On iOS 27.2, pulling a searchable list can leave the navigation bar intercepting
-    // taps on the top row. Keep the controls in their own bar above the native list.
-    private var header: some View {
-        HStack(spacing: 8) {
-            EditButton()
-                .buttonStyle(.glass)
-                .disabled(mailbox.moving || (!editMode.isEditing && mailbox.items.isEmpty))
-            Spacer(minLength: 0)
-            VStack(spacing: 0) {
-                Text(mailbox.scope.title).font(.headline)
-                Text(mailbox.subtitle).font(.caption).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isHeader)
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            if editMode.isEditing {
-                selectAll
-                    .buttonStyle(.glass)
-            } else {
-                HStack(spacing: 0) {
-                    listControls
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(HeaderButton())
-                .font(.title3)
-                .frame(height: 44)
-                .glassEffect()
-            }
-        }
-        .controlSize(.large)
-        .tint(.primary)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-    }
-
-    private struct HeaderButton: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .frame(width: 46, height: 44)
-                .contentShape(.rect)
-                .opacity(configuration.isPressed ? 0.5 : 1)
-        }
-    }
-
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-        if hasRail {
-            ToolbarItem(placement: .topBarLeading) {
-                EditButton().disabled(mailbox.moving || (!editMode.isEditing && mailbox.items.isEmpty))
-            }
-            .axisBehavior(.horizontalOnly)
-            if editMode.isEditing {
-                ToolbarItem(placement: .topBarTrailing) { selectAll }
-                    .axisBehavior(.horizontalOnly)
-            } else {
-                ToolbarItemGroup(placement: .topBarTrailing) { listControls }
-                    .axisBehavior(.verticalPreferred)
-            }
+        ToolbarItem(placement: .topBarLeading) {
+            EditButton().disabled(!connected || mailbox.moving || (!editMode.isEditing && mailbox.items.isEmpty))
+        }
+        .axisBehavior(.horizontalOnly)
+        if editMode.isEditing {
+            ToolbarItem(placement: .topBarTrailing) { selectAll }
+                .axisBehavior(.horizontalOnly)
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) { listControls.disabled(!connected) }
+                .axisBehavior(.verticalPreferred)
         }
         if editMode.isEditing {
             ToolbarItem(placement: .bottomBar) {
@@ -303,17 +271,17 @@ struct Inbox: View {
             }
         } else {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 Button("Compose", systemImage: "square.and.pencil") { compose(nil, all: false) }
-                    .disabled(mailbox.accounts.isEmpty)
+                    .disabled(!connected || mailbox.accounts.isEmpty)
             }
         }
     }
 
     private var mailboxMenu: some View {
         let count = drafts.count
-        return Menu {
+        return Menu("Mailboxes", systemImage: "tray.2") {
             Picker("Mailbox", selection: Binding(get: { mailbox.scope.folder }, set: { folder in
                 mailbox.scope = MailScope(account: folder == .flagged ? nil : mailbox.scope.account, folder: folder)
             })) {
@@ -334,29 +302,8 @@ struct Inbox: View {
             Divider()
             Button("Sign Out",
                    systemImage: "rectangle.portrait.and.arrow.right", action: disconnect)
-        } label: {
-            Label {
-                Text("Mailboxes")
-            } icon: {
-                Image(systemName: "tray.2")
-                    .overlay(alignment: .topTrailing) {
-                        // The rail draws the native badge. The safe-area header needs its own.
-                        if !hasRail && count > 0 {
-                            Text(count > 99 ? "99+" : String(count))
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4)
-                                .frame(minWidth: 17, minHeight: 17)
-                                .background(.red, in: .capsule)
-                                .fixedSize()
-                                .offset(x: 7, y: -6)
-                                .accessibilityHidden(true)
-                        }
-                    }
-            }
         }
-        .badge(hasRail ? count : 0)
-        .accessibilityValue(count == 0 ? "" : count == 1 ? "1 draft" : "\(count) drafts")
+        .badge(count)
     }
 
     @ViewBuilder
@@ -367,9 +314,10 @@ struct Inbox: View {
             ContentUnavailableView("Couldn’t Load Mail", systemImage: "wifi.exclamationmark")
         } else if !mailbox.scope.search.isEmpty {
             ContentUnavailableView.search(text: mailbox.scope.search)
+        } else if mailbox.scope.unread {
+            CaughtUp()
         } else {
-            ContentUnavailableView(mailbox.scope.unread ? "No Unread Mail" : "No Messages",
-                                   systemImage: mailbox.scope.folder.symbol)
+            ContentUnavailableView("No Messages", systemImage: mailbox.scope.folder.symbol)
         }
     }
 }
@@ -383,22 +331,30 @@ private struct Swipes: ViewModifier {
 
     func body(content: Content) -> some View {
         content.swipeActions(edge: .leading) {
-            Button(unread ? "Read" : "Unread", systemImage: unread ? "envelope.open" : "envelope") {
-                apply(.seen(unread), [row])
+            Button { apply(.seen(unread), [row]) } label: {
+                Image(systemName: unread ? "envelope.open.fill" : "envelope.fill")
+                    .accessibilityLabel(unread ? "Read" : "Unread")
             }.tint(.blue)
+            Button { apply(.flagged(!flagged), [row]) } label: {
+                Image(systemName: flagged ? "flag.slash.fill" : "flag.fill")
+                    .accessibilityLabel(flagged ? "Unflag" : "Flag")
+            }.tint(.orange)
         }
-        .swipeActions {
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if folder == .trash {
-                Button("Restore", systemImage: "arrow.uturn.backward") { apply(.restore, [row]) }.tint(.indigo)
+                Button { apply(.restore, [row]) } label: {
+                    Image(systemName: "arrow.uturn.backward").accessibilityLabel("Restore")
+                }.tint(.indigo)
             } else {
+                Button { apply(.trash, [row]) } label: {
+                    Image(systemName: "trash.fill").accessibilityLabel("Trash")
+                }.tint(.red)
                 let archived = folder == .archive
-                Button(archived ? "Inbox" : "Archive", systemImage: archived ? "tray" : "archivebox") {
-                    apply(archived ? .inbox : .archive, [row])
+                Button { apply(archived ? .inbox : .archive, [row]) } label: {
+                    Image(systemName: archived ? "tray.fill" : "archivebox.fill")
+                        .accessibilityLabel(archived ? "Inbox" : "Archive")
                 }.tint(.indigo)
             }
-            Button(flagged ? "Unflag" : "Flag", systemImage: flagged ? "flag.fill" : "flag") {
-                apply(.flagged(!flagged), [row])
-            }.tint(.orange)
         }
     }
 }

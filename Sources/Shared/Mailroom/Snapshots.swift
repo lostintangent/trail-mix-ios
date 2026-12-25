@@ -11,7 +11,7 @@ public struct Page<Item: Decodable & Sendable>: Decodable, Sendable {
     }
 }
 
-public enum InboxItem: Decodable, Sendable, Identifiable {
+public enum InboxItem: Codable, Sendable, Identifiable {
     case conversation(ConversationSummary)
     case bundle(BundleSummary)
 
@@ -24,6 +24,17 @@ public enum InboxItem: Decodable, Sendable, Identifiable {
 
     private enum CodingKeys: CodingKey { case kind }
 
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .conversation(let row):
+            try row.encode(to: encoder)
+        case .bundle(let row):
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            try fields.encode("bundle", forKey: .kind)
+            try row.encode(to: encoder)
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if try container.decodeIfPresent(String.self, forKey: .kind) == "bundle" {
@@ -34,7 +45,7 @@ public enum InboxItem: Decodable, Sendable, Identifiable {
     }
 }
 
-public struct BundleSummary: Decodable, Sendable, Identifiable {
+public struct BundleSummary: Codable, Sendable, Identifiable {
     public let id: String
     public let account: String
     public let repository: String
@@ -45,7 +56,7 @@ public struct BundleSummary: Decodable, Sendable, Identifiable {
     public let unread: Int
     public let flagged: Bool
 
-    public struct Thread: Decodable, Sendable {
+    public struct Thread: Codable, Sendable {
         public let title: String
         public let kind: String
     }
@@ -76,7 +87,7 @@ public enum FolderRole: String, Codable, Sendable {
     case inbox, sent, drafts, archive, trash, junk
 }
 
-public struct MailFolder: Decodable, Identifiable, Sendable {
+public struct MailFolder: Codable, Identifiable, Sendable {
     public var id: FolderRef { FolderRef(account: account, path: path) }
     public let account: String
     public let path: String

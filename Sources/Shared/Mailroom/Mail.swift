@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Account: Decodable, Identifiable, Sendable {
+public struct Account: Codable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let address: String
@@ -50,7 +50,7 @@ public struct Message: Decodable, Identifiable, Sendable {
     public let avatar: String?
 }
 
-public struct ConversationSummary: Decodable, Identifiable, Sendable {
+public struct ConversationSummary: Codable, Identifiable, Sendable {
     public let id: String
     public let account: String
     public let subject: String
@@ -80,6 +80,7 @@ public struct MessageBody: Decodable, Sendable {
     public let html: String?
     public let attachments: [Attachment]
     public let headers: [[String]]?
+    public let unsubscribe: String?
 
     public var replyAddresses: [Address] {
         guard let pair = headers?.first(where: { $0.first?.lowercased() == "reply-to" }),

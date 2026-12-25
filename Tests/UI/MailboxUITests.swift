@@ -105,7 +105,7 @@ final class MailboxUITests: XCTestCase {
         let edit = app.buttons["Edit"].firstMatch
         let plan = app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch
         let quarter = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
-        let invoice = app.descendants(matching: .any)["conversation.Invoice for October"].firstMatch
+        let invoice = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'conversation.' AND identifier ENDSWITH 'Invoice for October'")).firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
         XCTAssertTrue(plan.waitForExistence(timeout: 6))
         let title = app.staticTexts["Inbox"].firstMatch
@@ -150,6 +150,51 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Reply"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testUnreadFilterKeepsLoadedMailAndEdit() async throws {
+        let app = try await openDemo()
+        let filter = app.buttons["Filter Unread"].firstMatch
+        let edit = app.buttons["Edit"].firstMatch
+        let read = app.descendants(matching: .any)["conversation.Lunch Thursday?"].firstMatch
+        let unread = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 4))
+        filter.tap()
+        XCTAssertTrue(edit.isEnabled)
+        XCTAssertTrue(unread.exists)
+        XCTAssertFalse(read.exists)
+        XCTAssertFalse(app.staticTexts["Loading Mail…"].exists)
+        capture("Unread")
+        filter.tap()
+        XCTAssertTrue(edit.isEnabled)
+        XCTAssertTrue(read.exists)
+        XCTAssertTrue(unread.exists)
+    }
+
+    func testSavedInboxIsReadOnlyUntilReconnected() async throws {
+        let app = try await openDemo()
+        let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        app.terminate()
+        let arguments = app.launchArguments
+        app.launchArguments += ["-TestOffline", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Try Again"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.exists)
+        XCTAssertFalse(app.buttons["Edit"].firstMatch.isEnabled)
+        row.tap()
+        XCTAssertTrue(app.buttons["Try Again"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Reply"].firstMatch.exists)
+        capture("Saved Inbox")
+        app.terminate()
+        app.launchArguments = arguments
+        app.launch()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertTrue(row.exists)
+        XCTAssertFalse(app.buttons["Try Again"].exists)
+        row.tap()
+        XCTAssertTrue(app.buttons["Reply"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        capture("Reconnected")
+    }
+
     func testPullOnAnEmptyListKeepsTheFilter() async throws {
         let app = try await openDemo()
         let menu = app.buttons["Mailboxes"].firstMatch
@@ -166,6 +211,89 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(empty.waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["Work"].firstMatch.exists)
         capture("Empty Trash")
+        app.buttons["Filter Unread"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["All caught up"].waitForExistence(timeout: 5))
+        capture("Caught up")
+        pullToRefresh(app)
+        XCTAssertTrue(app.staticTexts["All caught up"].firstMatch.exists)
+    }
+
+    func testFullSwipeAndReaderTrashCanBeRestored() async throws {
+        let app = try await openDemo()
+        let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        let menu = app.buttons["Mailboxes"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        func swipe(from start: Double, to end: Double) {
+            let a = row.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+            let b = row.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        swipe(from: 0.25, to: 0.58)
+        capture("Read and Flag")
+        row.tap()
+        swipe(from: 0.77, to: 0.44)
+        capture("Trash and Archive")
+        row.tap()
+        swipe(from: 0.93, to: 0.03)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 6))
+        for iteration in 1...2 {
+            menu.tap()
+            app.buttons["Trash"].firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            row.tap()
+            let restore = app.buttons["Restore"].firstMatch
+            XCTAssertTrue(restore.waitForExistence(timeout: 5))
+            restore.tap()
+            XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            menu.tap()
+            app.buttons["Inbox"].firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            if iteration == 1 {
+                row.tap()
+                let trash = app.buttons["Trash"].firstMatch
+                XCTAssertTrue(trash.waitForExistence(timeout: 5))
+                capture("Reader actions")
+                trash.tap()
+                XCTAssertTrue(menu.waitForExistence(timeout: 6))
+                XCTAssertFalse(row.exists)
+            }
+        }
+    }
+
+    func testForwardCarriesOriginalAndFiles() async throws {
+        let app = try await openDemo()
+        let invoice = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'conversation.' AND identifier ENDSWITH 'Invoice for October'")).firstMatch
+        XCTAssertTrue(invoice.waitForExistence(timeout: 6))
+        invoice.tap()
+        let forward = app.buttons["Forward"].firstMatch
+        XCTAssertTrue(forward.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        capture("Invoice reader")
+        forward.tap()
+        let title = app.descendants(matching: .any)["subjectField"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Fwd: Invoice for October")
+        let file = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH '.pdf'")).firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["sendMessage"].firstMatch.isEnabled)
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        to.tap()
+        to.typeText("demo-receiver@example.com")
+        XCTAssertTrue(app.buttons["sendMessage"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        capture("Forward")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        mailboxesWithOneDraft(app).tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fwd: Invoice for October'")).firstMatch.tap()
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        app.buttons["sendMessage"].firstMatch.tap()
+        let undo = app.buttons["undoSend"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 6))
+        undo.tap()
+        XCTAssertTrue(file.waitForExistence(timeout: 6))
+        file.tap()
+        XCTAssertFalse(file.exists)
     }
 
     func testImageNewsletter() async throws {
@@ -182,13 +310,21 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(load.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.staticTexts["This week: what QUIC changed"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.webViews.staticTexts["SYSTEMS, EVERY FRIDAY"].firstMatch.exists)
+        let protection = app.staticTexts["1 tracker blocked"].firstMatch
+        XCTAssertTrue(protection.waitForExistence(timeout: 4))
+        let leave = app.buttons["Unsubscribe"].firstMatch
+        XCTAssertTrue(leave.waitForExistence(timeout: 4))
         capture("Remote images blocked")
         load.tap()
         XCTAssertTrue(load.waitForNonExistence(timeout: 6))
         let masthead = app.webViews.staticTexts["SYSTEMS, EVERY FRIDAY"].firstMatch
         XCTAssertTrue(masthead.waitForExistence(timeout: 10))
         XCTAssertTrue(app.frame.intersects(masthead.frame))
+        XCTAssertTrue(protection.exists)
         capture("Newsletter")
+        leave.tap()
+        XCTAssertTrue(app.staticTexts["Unsubscribed"].firstMatch.waitForExistence(timeout: 6))
+        capture("Unsubscribed")
     }
 
     func testSearchOpensTheMatchingAttachment() async throws {

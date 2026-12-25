@@ -10,12 +10,13 @@ const style = ['color', 'background-color', 'font-size', 'font-weight', 'font-st
 const sources = new Map();
 const mail = document.getElementById('mail');
 
-function tracker(url) {
-    return /^(?:\/track\/open\.php$|\/wf\/open$|\/open\.aspx$|\/Cto\/|\/e\dt\/o\/|\/e\/o\/[\w=-]{20,}|\/tr\/op\/)/i.test(url.pathname)
-        || /(^|\.)(awstrack\.me|pstmrk\.it|klclick\d?\.com|spgo\.io|google-analytics\.com|r\.superhuman\.com|mailfoogae\.appspot\.com|t\.yesware\.com|open\.convertkit-mail\d*\.com)$/i.test(url.hostname)
-        || (/^email\./.test(url.hostname) && /^\/o\/[\w=-]{20,}/.test(url.pathname))
-        || (/(^|\.)mjt\.lu$/.test(url.hostname) && url.pathname.startsWith('/oo/'))
-        || (/(^|\.)rs6\.net$/.test(url.hostname) && url.pathname === '/on.jsp');
+// Inspect the inert source before stripping styles and hidden ancestors. Never submit
+// a tracked URL to the image proxy, even if it also appears in a visible element.
+const trackers = new Set();
+const unseen = unseenImages(() => Array.from(template.content.querySelectorAll('style'), el => el.textContent));
+for (const image of template.content.querySelectorAll('img[src]')) {
+    const url = webAddress(image.getAttribute('src').trim());
+    if (url && (isTrackingAddress(url) || unseen(image))) trackers.add(url.href);
 }
 
 function webAddress(raw) {
@@ -57,8 +58,7 @@ function copy(node, parent, depth) {
         const raw = (node.getAttribute('src') || '').trim();
         const cid = /^cid:/i.test(raw);
         const url = webAddress(raw);
-        const tiny = name => /^\s*(?:[012](?:\.0*)?|0?\.\d+)(?:px)?\s*$/i.test(node.style[name] || node.getAttribute(name) || '');
-        if (!cid && (!url || tracker(url) || (tiny('width') && tiny('height')))) return;
+        if (!cid && (!url || trackers.has(url.href))) return;
         const source = cid ? raw : url.href;
         if (!sources.has(source)) sources.set(source, sources.size);
         element.dataset.image = String(sources.get(source));
@@ -73,4 +73,4 @@ function copy(node, parent, depth) {
 for (const node of template.content.childNodes) copy(node, mail, 0);
 const observer = new ResizeObserver(() => window.webkit.messageHandlers.layout.postMessage(Math.ceil(mail.getBoundingClientRect().height)));
 observer.observe(mail);
-return Array.from(sources.keys());
+return { sources: Array.from(sources.keys()), trackers: trackers.size };

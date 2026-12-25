@@ -12,6 +12,7 @@ struct HTMLMessage: View {
     let expired: () -> Void
     @State private var showOnce = false
     @State private var blocked = false
+    @State private var trackers = 0
     @State private var failed = false
     @State private var height: CGFloat = 1
 
@@ -19,12 +20,17 @@ struct HTMLMessage: View {
         if failed {
             MessageText(text: content.text ?? message.preview)
         } else {
+            if trackers > 0 {
+                Label(trackers == 1 ? "1 tracker blocked" : "\(trackers) trackers blocked", systemImage: "shield.lefthalf.filled")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if blocked && !allowed && !showOnce {
                 Button("Load Remote Images", systemImage: "photo") { showOnce = true }
                     .buttonStyle(.bordered)
             }
             MailDocument(message: self, canLoadRemote: allowed || showOnce, height: $height,
-                         blocked: $blocked, failed: $failed)
+                         blocked: $blocked, trackers: $trackers, failed: $failed)
                 .id(allowed || showOnce)
                 .frame(height: height)
                 .clipShape(.rect(cornerRadius: 12))
@@ -50,6 +56,7 @@ private struct MailDocument: UIViewRepresentable {
     let canLoadRemote: Bool
     @Binding var height: CGFloat
     @Binding var blocked: Bool
+    @Binding var trackers: Int
     @Binding var failed: Bool
     @Environment(\.openURL) var openURL
 
@@ -117,13 +124,17 @@ private struct MailDocument: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             render = Task {
                 do {
-                    guard let file = Bundle.module.url(forResource: "MailDocument", withExtension: "js")
-                    else { throw MailroomError.invalidResponse }
-                    let script = try String(contentsOf: file, encoding: .utf8)
+                    let script = try ["Trackers", "MailDocument"].map { name in
+                        guard let file = Bundle.module.url(forResource: name, withExtension: "js")
+                        else { throw MailroomError.invalidResponse }
+                        return try String(contentsOf: file, encoding: .utf8)
+                    }.joined(separator: "\n")
                     let result = try await webView.callAsyncJavaScript(
                         script, arguments: ["html": document.message.html], in: nil, contentWorld: .defaultClient)
-                    guard let sources = result as? [String] else { throw MailroomError.invalidResponse }
+                    guard let response = result as? [String: Any], let sources = response["sources"] as? [String],
+                          let count = response["trackers"] as? Int else { throw MailroomError.invalidResponse }
                     try Task.checkCancellation()
+                    document.trackers = count
                     document.blocked = sources.contains { !$0.lowercased().hasPrefix("cid:") }
                     for (index, source) in sources.enumerated() {
                         try Task.checkCancellation()

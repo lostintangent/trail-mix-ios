@@ -4,6 +4,20 @@ import SwiftUI
 
 @main
 struct TrailMixApp: App {
+    // A cache miss must never prevent the draft store from opening.
+    private let inbox: InboxCache? = try? {
+        var name = "Inbox"
+        #if DEBUG
+        if let test = UserDefaults.standard.string(forKey: "TestDraftStore"), UUID(uuidString: test) != nil {
+            name = test
+        }
+        #endif
+        let folder = URL.cachesDirectory.appending(path: "Mail", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        return try InboxCache(at: folder.appending(path: name + ".store"))
+    }()
+
     private let drafts: Result<ModelContainer, Error> = Result {
         #if DEBUG
         // A UI test relaunches its own on-disk store without reading anyone else's drafts.
@@ -19,7 +33,7 @@ struct TrailMixApp: App {
         WindowGroup {
             switch drafts {
             case .success(let container):
-                MailboxView().modelContainer(container)
+                MailboxView(cache: inbox).modelContainer(container)
             case .failure:
                 ContentUnavailableView(
                     "Couldn’t Open Drafts", systemImage: "doc.badge.ellipsis",

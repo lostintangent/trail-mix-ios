@@ -9,10 +9,13 @@ struct ConversationReader: View {
     let revision: Int
     let reply: Draft?
     let compose: (Message, Bool, [Address]) -> Void
+    let forward: (Message, MessageBody) -> Void
     let resume: (Draft) -> Void
     let close: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var width
     @State private var messages: [Message] = []
-    @State private var replies: [MessageRef: [Address]] = [:]
+    @State private var bodies: [MessageRef: MessageBody] = [:]
     @State private var expanded: Set<MessageRef> = []
     @State private var loading = true
     @State private var failed = false
@@ -45,12 +48,17 @@ struct ConversationReader: View {
                             .buttonStyle(.plain)
                         }
                         if open {
+                            if let offer = bodies[message.id]?.unsubscribe, URL(string: offer)?.scheme == "https" {
+                                UnsubscribeButton(mailbox: mailbox, message: message.id, offer: offer)
+                            }
                             MessageContent(
                                 client: client, message: message,
                                 account: mailbox.accounts.first { $0.id == message.account },
-                                expired: mailbox.expire, loaded: { replies[message.id] = $0 })
+                                expired: mailbox.expire, loaded: { bodies[message.id] = $0 })
                             if message.id != messages.first?.id {
-                                replyButtons(for: message)
+                                HStack(spacing: 24) { responses(to: message) }
+                                    .labelStyle(.iconOnly).controlSize(.large)
+                                    .disabled(bodies[message.id] == nil)
                             }
                         }
                     }
@@ -80,22 +88,14 @@ struct ConversationReader: View {
                 }
             }
         }
-        .safeAreaBar(edge: .bottom) {
-            if let newest = messages.first {
-                replyButtons(for: newest)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background {
-                        let paper = Color(.systemGroupedBackground)
-                        LinearGradient(colors: [paper.opacity(0), paper.opacity(0.94), paper],
-                                       startPoint: .top, endPoint: .center)
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-            }
-        }
         .toolbar {
+            if let newest = messages.first {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    responses(to: newest).disabled(bodies[newest.id] == nil)
+                }
+            }
             if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button(summary.flagged ? "Unflag" : "Flag", systemImage: summary.flagged ? "flag.fill" : "flag") {
                         Task { _ = await mailbox.perform(.flagged(!summary.flagged), on: [row]) }
                     }
@@ -104,7 +104,12 @@ struct ConversationReader: View {
                     Button(folder == .trash ? "Restore" : folder == .archive ? "Inbox" : "Archive",
                            systemImage: folder == .trash ? "arrow.uturn.backward" : folder == .archive ? "tray" : "archivebox") {
                         let action: MailAction = folder == .trash ? .restore : folder == .archive ? .inbox : .archive
-                        Task { if await mailbox.perform(action, on: [row]) { close() } }
+                        move(row, with: action)
+                    }
+                    if folder != .trash {
+                        Button("Trash", systemImage: "trash", role: .destructive) {
+                            move(row, with: .trash)
+                        }
                     }
                 }
             }
@@ -113,19 +118,27 @@ struct ConversationReader: View {
         .refreshable { await load() }
     }
 
-    private func replyButtons(for message: Message) -> some View {
-        HStack(spacing: 12) {
-            Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { compose(message, false, replies[message.id] ?? []) }
-                .buttonStyle(.glassProminent)
-            if message.to.count > 1 || !message.cc.isEmpty {
-                Button("Reply All", systemImage: "arrowshape.turn.up.left.2") { compose(message, true, replies[message.id] ?? []) }
-                    .buttonStyle(.glass)
+    private func move(_ row: InboxItem, with action: MailAction) {
+        Task {
+            guard await mailbox.perform(action, on: [row]) else { return }
+            if width == .compact { dismiss() }
+            close()
+        }
+    }
+
+    @ViewBuilder
+    private func responses(to message: Message) -> some View {
+        Button("Reply", systemImage: "arrowshape.turn.up.left") {
+            compose(message, false, bodies[message.id]?.replyAddresses ?? [])
+        }
+        if message.to.count > 1 || !message.cc.isEmpty {
+            Button("Reply All", systemImage: "arrowshape.turn.up.left.2") {
+                compose(message, true, bodies[message.id]?.replyAddresses ?? [])
             }
         }
-        .font(.headline)
-        .controlSize(.large)
-        .padding(.horizontal, 8)
-        .disabled(replies[message.id] == nil)
+        Button("Forward", systemImage: "arrowshape.turn.up.right") {
+            if let body = bodies[message.id] { forward(message, body) }
+        }
     }
 
     private func load() async {
@@ -169,12 +182,49 @@ struct ConversationReader: View {
     }
 }
 
+private struct UnsubscribeButton: View {
+    let mailbox: Mailbox
+    let message: MessageRef
+    let offer: String
+    @State private var refusal: String?
+
+    var body: some View {
+        Group {
+            if mailbox.unsubscribed.contains(offer) {
+                Label("Unsubscribed", systemImage: "checkmark").foregroundStyle(.secondary)
+            } else if mailbox.unsubscribing.contains(offer) {
+                ProgressView("Unsubscribing…")
+            } else {
+                Button("Unsubscribe", systemImage: "envelope.badge.minus") {
+                    guard mailbox.unsubscribing.insert(offer).inserted else { return }
+                    Task {
+                        defer { mailbox.unsubscribing.remove(offer) }
+                        do {
+                            try await mailbox.client.unsubscribe(message)
+                            mailbox.unsubscribed.insert(offer)
+                        } catch MailroomError.refused(let reason) {
+                            refusal = reason
+                        } catch {
+                            if isSessionFailure(error) { mailbox.expire() }
+                            else { refusal = "Check your connection and try again." }
+                        }
+                    }
+                }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .alert("Couldn’t Unsubscribe", isPresented: Binding(
+            get: { refusal != nil }, set: { if !$0 { refusal = nil } }
+        )) { Button("OK") {} } message: { Text(refusal ?? "") }
+    }
+}
+
 private struct MessageContent: View {
     let client: MailroomClient
     let message: Message
     let account: Account?
     let expired: () -> Void
-    let loaded: ([Address]) -> Void
+    let loaded: (MessageBody) -> Void
     @State private var content: MessageBody?
     @State private var failed = false
 
@@ -212,7 +262,7 @@ private struct MessageContent: View {
             let body = try await client.body(message.id)
             try Task.checkCancellation()
             content = body
-            loaded(body.replyAddresses)
+            loaded(body)
         } catch {
             if isSessionFailure(error) { expired() }
             if !Task.isCancelled { failed = true }

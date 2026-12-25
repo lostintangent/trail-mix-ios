@@ -4,19 +4,19 @@ A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-
 
 ## Connect
 
-Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address of another Trail Mix deployment. The server must enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and accept `mx.trl.trailmix:/oauth/callback`. Complete sign-in in the system browser sheet. The app stores the grant in this iPhone’s Keychain. On relaunch it renews the access token if needed and checks the Mailroom identity before opening mail. If you’re offline, reconnect and tap **Try Again**. When the grant expires, sign in again.
+Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address of another Trail Mix deployment. The server must enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and accept `mx.trl.trailmix:/oauth/callback`. Complete sign-in in the system browser sheet. The app stores the grant in this iPhone’s Keychain. On relaunch the app shows the latest saved Inbox page while it checks your Mailroom identity and refreshes the list. You can read the previews offline. To open a message or make changes, reconnect and tap **Try Again**. When the grant expires, sign in again.
 
-**Sign Out** removes the grant from the phone and attempts to revoke it on the server. Your local drafts stay on this phone and reappear only when you sign in to the same Mailroom.
+**Sign Out** removes the saved Inbox and grant from the phone and attempts to revoke the grant on the server. Your local drafts stay on this phone and reappear only when you sign in to the same Mailroom.
 
 ## Read and organize mail
 
-Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. In a combined mailbox the color on each avatar identifies the account. A blue dot to the left marks unread mail. Swipe to change read status, flag or archive. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
+Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. In a combined mailbox the color on each avatar identifies the account. A blue dot to the left marks unread mail. Swipe right for read status and flags. Swipe left for Archive or Trash, or swipe all the way left to move a conversation to Trash. You can also move it to Trash from the reader. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
 
-The reader shows plain text and a safe subset of HTML. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
+The reader shows plain text and a safe subset of HTML. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. The reader blocks tracking pixels before requesting images and shows how many it blocked. **Unsubscribe** appears when the Mailroom verifies a one-click offer. Tapping it asks the Mailroom to leave that list. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
 
 ## Write and send
 
-Choose **Compose**, **Reply**, or **Mailboxes → Drafts**. Type addresses separated by commas. Every edit stays on this iPhone, isolated by deployment and Mailroom. **Close → Save Draft** also files a copy in the account’s Drafts folder. The badge on **Mailboxes** counts the drafts you can reopen on this phone under **Drafts**. It does not import drafts written on other devices.
+Choose **Compose**, **Reply**, **Forward** or **Mailboxes → Drafts**. Forward keeps the original message, including its inline images, below your note. Tap the × on a file to leave it out. Type addresses separated by commas. Every edit stays on this iPhone, isolated by deployment and Mailroom. **Close → Save Draft** also files a copy in the account’s Drafts folder. The badge on **Mailboxes** counts the drafts you can reopen on this phone under **Drafts**. It does not import drafts written on other devices.
 
 Tap the blue **↑** to send. Review the From, To and Cc fields first. **Undo Send** returns the message to the composer during the first ten seconds from the tap. Check **Mailboxes → Sent** for the filed copy. If the mail server refuses delivery, **Review → Return to Draft** brings back the original message.
 
@@ -32,6 +32,6 @@ Run `swift test` to check the Mailroom types, inbox and draft store. Use Product
 
 The Swift package uses Trail Mix’s [native API](https://github.com/lostintangent/trail-mix/blob/main/src/features/mailroom/client/contract.ts). Regular package tests run offline. UI tests that open mail require a clean local demo server on port 5732 with the seeded stories. They change only simulated mail.
 
-With a separate Trail Mix development server running on localhost and `DEMO_MAILBOX` enabled, run `TRAIL_MIX_DEMO=5732 swift test` with its port. Both accounts must use the demo provider. The tests repeat a save and a Send, undo twice, then check a separate simulated delivery to the same account. They move only the two copies of that test message to Trash and restore them.
+With a separate Trail Mix development server running on localhost and `DEMO_MAILBOX` enabled, run `TRAIL_MIX_DEMO=5732 swift test` with its port. Both accounts must use the demo provider. The tests verify forwarding with and without a PDF, repeat a save and a Send, undo twice, then check a separate simulated delivery to the same account. They move only the two copies of that test message to Trash and restore them.
 
 For a single check on the rate-limited public demo, use `TRAIL_MIX_DEMO=public swift test --filter readsMailAndReplays`. It opens a new visitor session, exercises the Outbox and cancels the send. No mail leaves the demo.

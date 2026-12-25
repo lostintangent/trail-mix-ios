@@ -10,6 +10,7 @@ public final class Draft {
     var cache: String
     var account: String
     var parent: MessageRef?
+    var forward: Forward?
     var conversation: String?
     var to: String
     var cc: String

@@ -43,19 +43,60 @@ struct MailScope: Equatable {
         accountCount > 1 && (account == nil || !search.isEmpty)
     }
 
+    var includingRead: Self {
+        var copy = self
+        copy.unread = false
+        return copy
+    }
+
     func includes(_ folder: MailFolder) -> Bool {
         if !search.isEmpty { return folder.role != .sent && folder.role != .drafts }
         return folder.role == self.folder.role && (account == nil || folder.account == account)
     }
 }
 
+/// The server filters by folder, and can find older unread mail beyond the loaded page.
+/// While it answers, use the rows already on screen. Keep the original order for switching back.
+struct MailRows {
+    var visible: [InboxItem] = []
+    private var unfiltered: [InboxItem]?
+
+    mutating func switchView(from previous: MailScope, to current: MailScope) {
+        if previous.includingRead != current.includingRead {
+            self = MailRows()
+        } else if current.unread {
+            unfiltered = visible
+            visible = visible.filter { row in
+                switch row {
+                case .conversation(let conversation): conversation.unread > 0
+                case .bundle(let bundle): bundle.unread > 0
+                }
+            }
+        } else {
+            visible = unfiltered ?? visible
+            unfiltered = nil
+        }
+    }
+}
+
 @Observable
 final class Mailbox {
     let client: MailroomClient
-    var scope = MailScope()
+    private let cache: InboxCache?
+    var scope = MailScope() {
+        didSet {
+            guard oldValue != scope else { return }
+            generation += 1
+            rows.switchView(from: oldValue, to: scope)
+            next = nil
+            failed = false
+            loading = oldValue.includingRead != scope.includingRead
+        }
+    }
     private(set) var accounts: [Account] = []
     private(set) var folders: [MailFolder] = []
-    private(set) var items: [InboxItem] = []
+    private var rows = MailRows()
+    var items: [InboxItem] { rows.visible }
     private(set) var next: Int?
     private(set) var loading = true
     private(set) var failed = false
@@ -64,12 +105,20 @@ final class Mailbox {
     private(set) var outboxRevision = 0
     @ObservationIgnored var newSaves: Set<UUID> = []
     private var generation = 0
+    var unsubscribing: Set<String> = []
+    var unsubscribed: Set<String> = []
     var moving = false
     var failure: String?
     var originals: [MessageRef: FolderRef] = [:]
 
-    init(client: MailroomClient) {
+    init(client: MailroomClient, cache: InboxCache? = nil, page: InboxPage? = nil) {
         self.client = client
+        self.cache = cache
+        if let page {
+            accounts = page.accounts
+            folders = page.folders
+            rows.visible = page.rows
+        }
     }
 
     var subtitle: String {
@@ -79,11 +128,6 @@ final class Mailbox {
     }
 
     func changeScope() async {
-        generation += 1
-        items = []
-        next = nil
-        loading = true
-        failed = false
         if !scope.search.isEmpty {
             do { try await Task.sleep(for: .milliseconds(280)) } catch { return }
         }
@@ -91,6 +135,7 @@ final class Mailbox {
     }
 
     func refresh() async {
+        guard !expired else { return }
         generation += 1
         let request = generation
         let current = scope
@@ -110,8 +155,12 @@ final class Mailbox {
             self.accounts = listed
             self.folders = folders
             var seen: Set<String> = []
-            items = rows.filter { seen.insert($0.id).inserted }
+            self.rows.visible = rows.filter { seen.insert($0.id).inserted }
             next = cursor
+            if current == MailScope() {
+                let page = InboxPage(accounts: listed, folders: folders, rows: Array(items.prefix(50)))
+                cache?.save(page, origin: client.origin, member: client.cache)
+            }
             revision += 1
             failed = false
         } catch {
@@ -128,7 +177,7 @@ final class Mailbox {
             let (more, cursor) = try await page(for: current, folders: folders, at: offset)
             guard generation == request, scope == current, next == offset, !Task.isCancelled else { return }
             var seen = Set(items.map(\.id))
-            items += more.filter { seen.insert($0.id).inserted }
+            rows.visible += more.filter { seen.insert($0.id).inserted }
             next = cursor
         } catch {
             if request == generation && !Task.isCancelled { handle(error) }
@@ -163,7 +212,9 @@ final class Mailbox {
 
     func expire() {
         generation += 1
-        items = []
+        rows = MailRows()
+        next = nil
+        cache?.clear()
         accounts = []
         folders = []
         expired = true

@@ -14,6 +14,14 @@ public struct MailroomClient: Sendable {
         let visitor: Bool?
     }
 
+    init(resuming access: AccessGrant, cache: String) {
+        self.access = access
+        self.cache = cache
+        origin = access.service.origin
+        visitor = false
+        transport = access.service.transport
+    }
+
     init(personal access: AccessGrant) async throws {
         self.access = access
         origin = access.service.origin
@@ -115,6 +123,17 @@ public struct MailroomClient: Sendable {
 
     public func body(_ message: MessageRef) async throws -> MessageBody {
         try await ask(transport.request("body", message))
+    }
+
+    /// Only the Mailroom can verify and post to a list's one-click address.
+    public func unsubscribe(_ message: MessageRef) async throws {
+        struct Answer: Decodable {
+            let taken: Bool
+            let reason: String?
+        }
+        try await verifyIdentity()
+        let answer: Answer = try await ask(transport.request("unsubscribe", message))
+        if !answer.taken { throw MailroomError.refused(answer.reason ?? "The list didn’t accept the request.") }
     }
 
     public func outbox() async throws -> [Outgoing] {

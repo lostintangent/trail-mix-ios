@@ -36,6 +36,10 @@ final class Delivery {
                     let again = mailbox.newSaves.remove(save.id) == nil
                     let saved = try await client.saveDraft(save, isAgain: again)
                     guard current() else { return }
+                    if draft.forward?.files.isEmpty == false, let body = try? await client.body(saved) {
+                        guard current() else { return }
+                        draft.forward?.rebind(to: saved, body: body)
+                    }
                     try draft.record(nil, reference: saved)
                     return
                 case .undo(let press):

@@ -9,6 +9,7 @@ public struct DraftInput: Codable, Sendable {
     public let subject: String
     public let markdown: String
     public let inReplyTo: MessageRef?
+    public let forwards: MessageRef?
     public let attachments: [SavedAttachment]
 
     public struct SavedAttachment: Codable, Sendable {
@@ -23,7 +24,8 @@ public struct DraftInput: Codable, Sendable {
 
     public init(
         account: String, to: [Address], cc: [Address] = [], bcc: [Address] = [],
-        subject: String, markdown: String, inReplyTo: MessageRef? = nil, attachments: [SavedAttachment] = []
+        subject: String, markdown: String, inReplyTo: MessageRef? = nil,
+        forwards: MessageRef? = nil, attachments: [SavedAttachment] = []
     ) {
         self.account = account
         self.to = to
@@ -32,6 +34,7 @@ public struct DraftInput: Codable, Sendable {
         self.subject = subject
         self.markdown = markdown
         self.inReplyTo = inReplyTo
+        self.forwards = forwards
         self.attachments = attachments
     }
 }
