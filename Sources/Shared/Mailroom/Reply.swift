@@ -18,3 +18,40 @@ extension Message {
         return (direct, copies)
     }
 }
+
+extension Address {
+    /// Never silently drop a recipient. Accept plain addresses or display names with angle addresses.
+    public static func list(_ text: String) throws -> [Address] {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        var parts: [String] = []
+        var item = ""
+        var quoted = false
+        for character in text {
+            if character == "\"" { quoted.toggle() }
+            if !quoted && (character == "," || character == ";") {
+                parts.append(item)
+                item = ""
+            } else {
+                item.append(character)
+            }
+        }
+        guard !quoted else { throw MailroomError.invalidCall }
+        if !item.trimmingCharacters(in: .whitespaces).isEmpty { parts.append(item) }
+        return try parts.map { part in
+            let value = part.trimmingCharacters(in: .whitespaces)
+            var email = value
+            var name: String?
+            if let opening = value.firstIndex(of: "<"), value.last == ">" {
+                let prefix = String(value[..<opening]).trimmingCharacters(in: .whitespaces)
+                guard !prefix.contains(where: { "<>@".contains($0) || $0.isNewline }) else {
+                    throw MailroomError.invalidCall
+                }
+                name = prefix.isEmpty ? nil : prefix.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                email = String(value[value.index(after: opening)...].dropLast())
+            }
+            guard email.utf8.count <= 320, email.wholeMatch(of: /^[^\s@<>,;"]+@[^\s@<>,;"]+$/) != nil,
+                  email.rangeOfCharacter(from: .controlCharacters) == nil else { throw MailroomError.invalidCall }
+            return Address(name: name, email: email)
+        }
+    }
+}

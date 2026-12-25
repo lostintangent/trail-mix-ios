@@ -52,18 +52,51 @@ public struct DraftSave: Identifiable, Codable, Sendable {
 /// Press time, including time spent waiting for a save, anchors the Mailroom’s Undo window.
 public struct SendPress: Identifiable, Codable, Sendable {
     public let id: UUID
-    public let draft: MessageRef
+    /// The Mailroom files an unsaved message and schedules it in a single request.
+    enum Source: Codable, Sendable {
+        case saved(MessageRef)
+        case writing(LastSave)
+    }
+
+    struct LastSave: Codable, Sendable {
+        let save: DraftInput
+        let replaces: MessageRef?
+    }
+
+    let source: Source
     public let pressedAt: Date
     public let scheduledFor: Date?
 
     public init(draft: MessageRef, pressedAt: Date, scheduledFor: Date? = nil) {
         self.id = UUID()
-        self.draft = draft
+        source = .saved(draft)
         self.pressedAt = pressedAt
         self.scheduledFor = scheduledFor
     }
 
+    public init(input: DraftInput, replaces: MessageRef?, pressedAt: Date) {
+        id = UUID()
+        source = .writing(LastSave(save: input, replaces: replaces))
+        self.pressedAt = pressedAt
+        scheduledFor = nil
+    }
+
+    public var undoUntil: Date { pressedAt.addingTimeInterval(10) }
+
     func waited(at now: Date) -> Int {
         Int(max(0, now.timeIntervalSince(pressedAt)) * 1_000)
+    }
+}
+
+extension Transport {
+    func sendRequest(_ press: SendPress, now: Date = .now) throws -> URLRequest {
+        let at = press.scheduledFor?.ISO8601Format()
+        let waited = press.waited(at: now)
+        switch press.source {
+        case .saved(let ref):
+            return try request("send", ref, at, waited, press.id.uuidString)
+        case .writing(let last):
+            return try request("send", last, at, waited, press.id.uuidString)
+        }
     }
 }

@@ -79,6 +79,13 @@ public struct MessageBody: Decodable, Sendable {
     public let text: String?
     public let html: String?
     public let attachments: [Attachment]
+    public let headers: [[String]]?
+
+    public var replyAddresses: [Address] {
+        guard let pair = headers?.first(where: { $0.first?.lowercased() == "reply-to" }),
+              pair.count == 2 else { return [] }
+        return (try? Address.list(pair[1])) ?? []
+    }
 
     public struct Attachment: Decodable, Identifiable, Sendable {
         public let id: String

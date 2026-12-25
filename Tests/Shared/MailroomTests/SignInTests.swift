@@ -117,6 +117,12 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
             #expect(request.httpMethod == "POST")
             #expect(request.value(forHTTPHeaderField: "Origin") == origin)
             body = "[]"
+        case ("mail.example", "/api/send"), ("mail.example", "/api/saveDraft"), ("mail.example", "/api/cancelSend"):
+            #expect(authorization == "Bearer test-access")
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Origin") == origin)
+            status = 409
+            body = "Test refusal"
         case ("mail.example", "/api/accounts"):
             body = "[]"
         default:
@@ -134,7 +140,7 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Test func personalConnectionRefreshesOnceAndAllowsTriageButNotSending() async throws {
+@Test func personalConnectionRefreshesOnceAndAuthenticatesWrites() async throws {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [AccessStub.self]
     let origin = try SignIn.deployment("mail.example")
@@ -152,9 +158,9 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     let ref = MessageRef(account: "a", path: "example", uidValidity: 2, uid: 1)
     let press = SendPress(draft: ref, pressedAt: .now)
     let save = DraftSave(input: DraftInput(account: "a", to: [], subject: "", markdown: ""))
-    await #expect(throws: MailroomError.readOnly) { try await client.cancelSend(press.id) }
-    await #expect(throws: MailroomError.readOnly) { try await client.send(press) }
-    await #expect(throws: MailroomError.readOnly) { try await client.saveDraft(save, isAgain: false) }
+    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.cancelSend(press.id) }
+    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.send(press) }
+    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.saveDraft(save, isAgain: false) }
     #expect(try await client.move([ref], to: .trash).isEmpty)
     #expect(try await client.setFlags([ref], .seen(true)).isEmpty)
     try await client.signOut()

@@ -121,11 +121,6 @@ public struct MailroomClient: Sendable {
         try await ask(transport.request("outbox"))
     }
 
-    private func verifyDemoWrite() async throws {
-        guard !isPersonal else { throw MailroomError.readOnly }
-        try await verifyIdentity()
-    }
-
     public func move(_ messages: [MessageRef], to role: FolderRole) async throws -> [Moved] {
         try await verifyIdentity()
         return try await ask(transport.request("move", messages, role))
@@ -180,18 +175,17 @@ public struct MailroomClient: Sendable {
     }
 
     public func saveDraft(_ save: DraftSave, isAgain: Bool) async throws -> MessageRef {
-        try await verifyDemoWrite()
+        try await verifyIdentity()
         return try await ask(transport.request("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain))
     }
 
     public func send(_ press: SendPress) async throws -> Outgoing {
-        try await verifyDemoWrite()
-        return try await ask(transport.request(
-            "send", press.draft, press.scheduledFor?.ISO8601Format(), press.waited(at: .now), press.id.uuidString))
+        try await verifyIdentity()
+        return try await ask(transport.sendRequest(press))
     }
 
     public func cancelSend(_ id: UUID) async throws -> MessageRef? {
-        try await verifyDemoWrite()
+        try await verifyIdentity()
         return try await ask(transport.request("cancelSend", id.uuidString))
     }
 }

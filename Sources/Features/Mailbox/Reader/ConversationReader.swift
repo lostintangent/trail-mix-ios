@@ -8,10 +8,11 @@ struct ConversationReader: View {
     let id: String
     let revision: Int
     let reply: Draft?
-    let compose: (Message, Bool) -> Void
+    let compose: (Message, Bool, [Address]) -> Void
     let resume: (Draft) -> Void
     let close: () -> Void
     @State private var messages: [Message] = []
+    @State private var replies: [MessageRef: [Address]] = [:]
     @State private var expanded: Set<MessageRef> = []
     @State private var loading = true
     @State private var failed = false
@@ -47,15 +48,10 @@ struct ConversationReader: View {
                             MessageContent(
                                 client: client, message: message,
                                 account: mailbox.accounts.first { $0.id == message.account },
-                                expired: mailbox.expire)
-                            HStack {
-                                Button("Reply", systemImage: "arrowshape.turn.up.left") { compose(message, false) }
-                                Spacer()
-                                if message.to.count > 1 || !message.cc.isEmpty {
-                                    Button("Reply All", systemImage: "arrowshape.turn.up.left.2") { compose(message, true) }
-                                }
+                                expired: mailbox.expire, loaded: { replies[message.id] = $0 })
+                            if message.id != messages.first?.id {
+                                replyButtons(for: message)
                             }
-                            .font(.subheadline.weight(.medium))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,18 +80,21 @@ struct ConversationReader: View {
                 }
             }
         }
+        .safeAreaBar(edge: .bottom) {
+            if let newest = messages.first {
+                replyButtons(for: newest)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background {
+                        let paper = Color(.systemGroupedBackground)
+                        LinearGradient(colors: [paper.opacity(0), paper.opacity(0.94), paper],
+                                       startPoint: .top, endPoint: .center)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+            }
+        }
         .toolbar {
             if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
-                ToolbarItem(placement: .principal) {
-                    if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
-                        Label {
-                            Text(account.name).font(.subheadline.weight(.medium))
-                        } icon: {
-                            Image(systemName: "circle.fill").font(.caption2).foregroundStyle(account.color)
-                        }
-                        .labelStyle(.titleAndIcon)
-                    }
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button(summary.flagged ? "Unflag" : "Flag", systemImage: summary.flagged ? "flag.fill" : "flag") {
                         Task { _ = await mailbox.perform(.flagged(!summary.flagged), on: [row]) }
@@ -114,11 +113,29 @@ struct ConversationReader: View {
         .refreshable { await load() }
     }
 
+    private func replyButtons(for message: Message) -> some View {
+        HStack(spacing: 12) {
+            Button("Reply", systemImage: "arrowshape.turn.up.left.fill") { compose(message, false, replies[message.id] ?? []) }
+                .buttonStyle(.glassProminent)
+            if message.to.count > 1 || !message.cc.isEmpty {
+                Button("Reply All", systemImage: "arrowshape.turn.up.left.2") { compose(message, true, replies[message.id] ?? []) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .font(.headline)
+        .controlSize(.large)
+        .padding(.horizontal, 8)
+        .disabled(replies[message.id] == nil)
+    }
+
     private func load() async {
         do {
             let result = try await client.conversation(id)
             try Task.checkCancellation()
-            messages = result.sorted { $0.date > $1.date }
+            // Saving a reply adds a copy to the conversation. It belongs in the composer.
+            let drafts = Set(mailbox.folders.filter { $0.role == .drafts }.map(\.id))
+            messages = result.filter { !drafts.contains(FolderRef(account: $0.account, path: $0.path)) }
+                .sorted { $0.date > $1.date }
             failed = false
         } catch {
             if Task.isCancelled { return }
@@ -157,6 +174,7 @@ private struct MessageContent: View {
     let message: Message
     let account: Account?
     let expired: () -> Void
+    let loaded: ([Address]) -> Void
     @State private var content: MessageBody?
     @State private var failed = false
 
@@ -191,7 +209,10 @@ private struct MessageContent: View {
         guard content == nil else { return }
         failed = false
         do {
-            content = try await client.body(message.id)
+            let body = try await client.body(message.id)
+            try Task.checkCancellation()
+            content = body
+            loaded(body.replyAddresses)
         } catch {
             if isSessionFailure(error) { expired() }
             if !Task.isCancelled { failed = true }

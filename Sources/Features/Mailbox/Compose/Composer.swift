@@ -5,13 +5,17 @@ import SwiftUI
 
 struct Composer: View {
     let draft: Draft
-    let accounts: [Account]
+    let mailbox: Mailbox
+    private var accounts: [Account] { mailbox.accounts }
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Field?
     @State private var showsCopies = false
     @State private var failed = false
     @State private var confirming = false
+    @State private var connecting = false
+    @State private var issue: String?
+    @State private var confirmBlankSubject = false
 
     private enum Field { case to, cc, message }
 
@@ -21,7 +25,7 @@ struct Composer: View {
                 if let account = accounts.first(where: { $0.id == draft.account }) {
                     HStack {
                         Text("From").foregroundStyle(.secondary)
-                        if draft.parent == nil {
+                        if draft.parent == nil && draft.reference == nil {
                             Menu {
                                 Picker("From", selection: binding(\.account)) {
                                     ForEach(accounts) { account in Text(account.address).tag(account.id) }
@@ -57,10 +61,14 @@ struct Composer: View {
                     Divider()
                 }
                 TextField("Subject", text: binding(\.subject), axis: .vertical)
+                    .accessibilityIdentifier("subjectField")
                     .font(.headline)
                     .lineLimit(1...2)
                     .padding(.vertical, 13)
                 Divider()
+                if let issue = issue ?? draft.problem {
+                    Text(issue).font(.callout).foregroundStyle(.red).padding(.top)
+                }
                 if failed {
                     Label("Couldn’t save this draft. Keep it open and try again.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.red).padding(.top)
@@ -74,7 +82,7 @@ struct Composer: View {
             }
             .padding(.horizontal, 20)
             .navigationTitle(draft.parent == nil ? "New Message" : "Reply")
-            .navigationSubtitle(failed ? "Not Saved" : "On My iPhone")
+            .navigationSubtitle(failed ? "Not Saved" : connecting ? "Connecting…" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -82,8 +90,9 @@ struct Composer: View {
                         if draft.modelContext == nil { dismiss() } else { confirming = true }
                     }
                     .confirmationDialog("Keep this draft?", isPresented: $confirming) {
-                        Button("Save Draft") { finish() }
-                        Button("Delete Draft", role: .destructive) {
+                        Button("Save Draft") { submit(sending: false) }
+                            .accessibilityIdentifier("saveDraft")
+                        Button(draft.reference == nil ? "Delete Draft" : "Remove from iPhone", role: .destructive) {
                             context.delete(draft)
                             do {
                                 try context.save()
@@ -96,11 +105,23 @@ struct Composer: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save Draft", systemImage: "checkmark") { finish() }
-                        .accessibilityIdentifier("saveDraft")
+                    Button("Send", systemImage: "arrow.up") {
+                        if draft.subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            confirmBlankSubject = true
+                        } else {
+                            submit(sending: true)
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("sendMessage")
+                    .disabled(draft.to.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .confirmationDialog("Send without a subject?", isPresented: $confirmBlankSubject, titleVisibility: .visible) {
+                        Button("Send Anyway") { submit(sending: true) }
+                    }
                 }
             }
-            .interactiveDismissDisabled(failed)
+            .disabled(connecting)
+            .interactiveDismissDisabled(failed || connecting)
             .onAppear {
                 if !draft.cc.isEmpty { showsCopies = true }
                 focus = draft.to.isEmpty ? .to : .message
@@ -112,6 +133,8 @@ struct Composer: View {
         HStack {
             Text(title).foregroundStyle(.secondary)
             TextField(title, text: value, prompt: Text(""), axis: .vertical)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("recipient." + title)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
@@ -127,6 +150,8 @@ struct Composer: View {
             draft[keyPath: key]
         } set: { value in
             guard draft[keyPath: key] != value else { return }
+            issue = nil
+            draft.problem = nil
             draft[keyPath: key] = value
             save()
         }
@@ -141,10 +166,71 @@ struct Composer: View {
         }
     }
 
-    private func finish() {
-        if failed { save() }
-        if !failed { dismiss() }
+    private func submit(sending: Bool) {
+        guard !connecting, draft.handoff == nil else { return }
+        let pressedAt = Date.now
+        let input: DraftInput
+        do {
+            input = try draft.input(forSending: sending)
+        } catch Draft.Problem.recipient {
+            focus = .to
+            issue = "Check the To addresses. Separate recipients with commas."
+            return
+        } catch Draft.Problem.copies {
+            focus = .cc
+            issue = "Check the Cc addresses. Separate recipients with commas."
+            return
+        } catch {
+            issue = "Check the sending account."
+            return
+        }
+        save()
+        guard !failed else { return }
+        guard draft.origin == mailbox.client.origin.absoluteString, draft.cache == mailbox.client.cache,
+              !mailbox.expired, accounts.contains(where: { $0.id == draft.account }) else {
+            issue = "Sign in to the original mailbox to continue. Your draft is saved on this iPhone."
+            return
+        }
+        if !sending {
+            do {
+                mailbox.newSaves.insert(try draft.beginSave(input))
+                dismiss()
+            } catch { failed = true }
+            return
+        }
+        connecting = true
+        focus = nil
+        issue = nil
+        let background = BackgroundTime()
+        Task {
+            defer {
+                background.end()
+                connecting = false
+            }
+            // No offline queue. Confirm the live Mailroom before recording the request.
+            do {
+                try await mailbox.client.verifyIdentity()
+                guard !mailbox.expired else { throw MailroomError.sessionChanged }
+            } catch {
+                if isSessionFailure(error) {
+                    mailbox.expire()
+                    issue = "Sign in again to send. Your draft is saved on this iPhone."
+                } else {
+                    issue = "Couldn’t connect. Your draft is saved. Tap Send again when you’re online."
+                }
+                return
+            }
+            guard Date.now.timeIntervalSince(pressedAt) < 10 else {
+                issue = "Connecting took too long. The message wasn’t sent. Tap Send to try again."
+                return
+            }
+            do {
+                try draft.beginSend(input, pressedAt: pressedAt)
+                dismiss()
+            } catch { failed = true }
+        }
     }
+
 }
 
 struct DraftList: View {

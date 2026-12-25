@@ -126,3 +126,25 @@ private let origin = URL(string: "https://mail.example")!
     #expect(body.html?.contains("cid:hello") == true)
     #expect(body.attachments.first?.contentId == "hello")
 }
+
+@Test func oneRequestIncludesTheLastSaveAndKeepsItsPressThroughARetry() throws {
+    let transport = Transport(origin: origin)
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    let input = DraftInput(account: "a", to: [.init(email: "recipient@example.com")], subject: "Plans", markdown: "Hello")
+    let draft = MessageRef(account: "a", path: "Saved", uidValidity: 8, uid: 35)
+    let press = SendPress(input: input, replaces: draft, pressedAt: date)
+    let recovered = try JSONDecoder().decode(SendPress.self, from: JSONEncoder().encode(press))
+    for (operation, delay) in [(press, 0), (recovered, 5)] {
+        let call = try transport.sendRequest(operation, now: date.addingTimeInterval(Double(delay)))
+        let body = try #require(call.httpBody)
+        let args = try #require(JSONSerialization.jsonObject(with: body) as? [Any])
+        #expect(call.url?.path() == "/api/send")
+        #expect(args.count == 4)
+        let last = try #require(args[0] as? [String: Any])
+        #expect((last["save"] as? [String: Any])?["markdown"] as? String == "Hello")
+        #expect((last["replaces"] as? [String: Any])?["uid"] as? Int == 35)
+        #expect(args[1] is NSNull)
+        #expect(args[2] as? Int == delay * 1000)
+        #expect(args[3] as? String == press.id.uuidString)
+    }
+}

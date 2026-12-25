@@ -3,13 +3,14 @@ import Mailroom
 import Observation
 
 enum Folder: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", flagged = "Flagged", archive = "Archive", trash = "Trash"
+    case inbox = "Inbox", flagged = "Flagged", sent = "Sent", archive = "Archive", trash = "Trash"
     var id: Self { self }
 
     var symbol: String {
         switch self {
         case .inbox: "tray"
         case .flagged: "flag"
+        case .sent: "paperplane"
         case .archive: "archivebox"
         case .trash: "trash"
         }
@@ -18,6 +19,7 @@ enum Folder: String, CaseIterable, Identifiable {
     var role: FolderRole {
         switch self {
         case .inbox, .flagged: .inbox
+        case .sent: .sent
         case .archive: .archive
         case .trash: .trash
         }
@@ -55,6 +57,8 @@ final class Mailbox {
     private(set) var failed = false
     private(set) var expired = false
     private(set) var revision = 0
+    private(set) var outboxRevision = 0
+    @ObservationIgnored var newSaves: Set<UUID> = []
     private var generation = 0
     var moving = false
     var failure: String?
@@ -134,6 +138,7 @@ final class Mailbox {
                     try Task.checkCancellation()
                     if update == .everything { expire(); return }
                     failures = 0
+                    if update == .opened || update == .outbox { outboxRevision += 1 }
                     if update != .outbox { await refresh() }
                 }
             } catch {
@@ -181,7 +186,7 @@ final class Mailbox {
             let page = try await client.conversations(in: matching[0].id, unread: scope.unread, at: offset)
             return (page.items, page.next)
         }
-        // Archive and Trash are per account. Merge their newest prefixes before slicing a unified page.
+        // Role folders are per account. Merge their newest prefixes before slicing a unified page.
         let end = offset + 50
         var rows: [InboxItem] = []
         var hasMore = false

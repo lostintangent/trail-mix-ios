@@ -7,7 +7,7 @@ Design for standard iPhones and both postures of iPhone Duo. Keep selection and 
 - The contract comes from [Trail Mix’s main branch](https://github.com/lostintangent/trail-mix/tree/main/src/features/mailroom/client). Read its AGENTS.md and the mail vocabulary under `src/features/mail/core`. Bring contract questions to the Trail Mix lead. Never edit that repository here.
 - Only the member’s Mailroom talks to mail servers. Queries give snapshots. A hint says what to refetch. Refetch visible snapshots on every socket open.
 - Identify mail by account, folder path, UIDVALIDITY and UID. Never infer folder roles from display names.
-- Save edits on the phone as they happen. Keep each member’s work isolated by deployment origin and Mailroom cache identity. Never drop work on expiration or a failed save. Keep the save or Send identifier through retries and honor the server’s Undo window. No offline send queue.
+- Save edits on the phone as they happen. Keep each member’s work isolated by deployment origin and Mailroom cache identity. Never drop work on expiration or a failed save. Send the last save and press in one request. Persist each save, Send or Undo before asking, keep its identifier through retries and honor the ten-second Undo window from the tap. No offline send queue.
 - Test with sample or demo mail only. Never log message content, credentials, or session data. Treat message HTML and remote resources as untrusted.
 
 ## Development
@@ -16,7 +16,7 @@ Use Xcode 27.3, Swift 6 and an iOS 27.2 minimum. If Command Line Tools are selec
 
 The root package follows GistPad. Shared modules in `Sources/Shared` do not import features. Features in `Sources/Features` own their UI and state. Match folder names to Swift modules and mirror them under `Tests`. Use Swift Testing for logic and XCUITest for the small set of flows that need the running app. Run `swift test` from the root.
 
-The app opens the saved Mailroom or offers Sign In. Keep the demo provider on the test server and all fixture mail in test targets. Display the selected folder with just the account name or All Accounts below it. Keep native Edit on the left and use pull to refresh, including on empty lists. The [test fixture](Tests/Features/MailboxTests/Fixtures/Mailbox.json) contains stories from the [demo provider](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Never ship its mailbox or shift server dates. Run connected UI tests against an isolated local demo on port 5732.
+The app opens the saved Mailroom or offers Sign In. Keep the demo provider on the test server and all fixture mail in test targets. Display the selected folder with just the account name or All Accounts below it. Keep native Edit on the left and use pull to refresh, including on empty lists. When the system offers a vertical bar, put Mailboxes and Filter Unread on it. Leave the account name out of the reader’s navigation bar. The [test fixture](Tests/Features/MailboxTests/Fixtures/Mailbox.json) contains stories from the [demo provider](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Never ship its mailbox or shift server dates. Run connected UI tests against an isolated local demo on port 5732.
 
 ## Build and verify
 

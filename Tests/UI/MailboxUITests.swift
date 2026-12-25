@@ -196,7 +196,7 @@ final class MailboxUITests: XCTestCase {
         let compose = app.buttons["Compose"]
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
         compose.tap()
-        let subject = app.textFields["Subject"].firstMatch
+        let subject = app.descendants(matching: .any)["subjectField"].firstMatch
         XCTAssertTrue(subject.waitForExistence(timeout: 5))
         subject.tap()
         subject.typeText("Saturday plans")
@@ -246,8 +246,105 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 5))
         XCTAssertEqual(message.value as? String, text)
         capture("Recovered reply")
-        app.buttons["saveDraft"].tap()
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["saveDraft"].firstMatch.tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
+    }
+
+    private func writeMessage(_ app: XCUIApplication, subject: String, recipient: String = "demo-receiver@example.com") {
+        app.buttons["Compose"].firstMatch.tap()
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 6))
+        to.tap()
+        to.typeText(recipient)
+        let title = app.descendants(matching: .any)["subjectField"].firstMatch
+        title.tap()
+        title.typeText(subject)
+        let message = app.textViews["messageBody"].firstMatch
+        message.tap()
+        message.typeText("Meet at the north gate.")
+    }
+
+    func testFailedSendReturnsToWriting() async throws {
+        let app = try await openDemo()
+        writeMessage(app, subject: "Check delivery", recipient: "test@unreachable.example")
+        app.buttons["sendMessage"].firstMatch.tap()
+        let review = app.buttons["Review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 30))
+        review.tap()
+        let edit = app.buttons["Return to Draft"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        capture("Failed send")
+        edit.tap()
+        let body = app.textViews["messageBody"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        XCTAssertEqual(body.value as? String, "Meet at the north gate.")
+    }
+
+    func testSendFromSavedDraftAfterRelaunch() async throws {
+        let app = try await openDemo()
+        writeMessage(app, subject: "On the phone")
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["saveDraft"].firstMatch.tap()
+        let drafts = app.descendants(matching: .any)["localDrafts"].firstMatch
+        XCTAssertTrue(drafts.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(drafts.waitForExistence(timeout: 12))
+        drafts.tap()
+        let saved = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "On the phone")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        let send = app.buttons["sendMessage"].firstMatch
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        send.tap()
+        let undo = app.buttons["undoSend"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 6))
+        capture("Undo from Drafts")
+        undo.tap()
+        let body = app.textViews["messageBody"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        XCTAssertEqual(body.value as? String, "Meet at the north gate.")
+    }
+
+    func testUndoSendRestoresTheSameDraft() async throws {
+        let app = try await openDemo()
+        writeMessage(app, subject: "The north gate")
+        let send = app.buttons["sendMessage"].firstMatch
+        XCTAssertTrue(send.isEnabled)
+        capture("Send")
+        send.tap()
+        let undo = app.buttons["undoSend"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 6))
+        capture("Undo")
+        undo.tap()
+        let body = app.textViews["messageBody"].firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        XCTAssertEqual(body.value as? String, "Meet at the north gate.")
+        XCTAssertEqual(app.descendants(matching: .any)["subjectField"].firstMatch.value as? String, "The north gate")
+        XCTAssertTrue(send.isEnabled)
+        capture("Undone")
+    }
+
+    func testSendSurvivesRelaunchAndReachesSent() async throws {
+        let app = try await openDemo()
+        let title = "Park plans " + UUID().uuidString.prefix(6)
+        writeMessage(app, subject: title)
+        app.buttons["sendMessage"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["undoSend"].firstMatch.waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        let menu = app.buttons["Mailboxes"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        menu.tap()
+        app.buttons["Sent"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["conversation." + title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["undoSend"].exists)
+        capture("Sent")
+        menu.tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No Drafts"].waitForExistence(timeout: 6))
     }
 
     private func capture(_ name: String) {

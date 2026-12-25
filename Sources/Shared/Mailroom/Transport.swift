@@ -1,7 +1,7 @@
 import Foundation
 
 public enum MailroomError: Error, Equatable, Sendable {
-    case authorizationDenied, readOnly, secureStorage
+    case authorizationDenied, secureStorage
     case invalidCall, invalidOrigin, invalidResponse
     case signInRequired, accessNotConfigured, sessionChanged
     #if DEBUG

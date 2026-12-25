@@ -17,14 +17,19 @@ public final class Draft {
     var markdown: String
     var modifiedAt: Date
 
-    init(origin: String, cache: String, account: String, reply: Message? = nil, own: [String] = [], all: Bool = false) {
+    // Optional so drafts written before Send was available remain ordinary, editable drafts.
+    var reference: MessageRef?
+    var handoff: Data?
+    var problem: String?
+
+    init(origin: String, cache: String, account: String, reply: Message? = nil, own: [String] = [], all: Bool = false, replyTo: [Address] = []) {
         id = UUID()
         self.origin = origin
         self.cache = cache
         self.account = account
         parent = reply?.id
         conversation = reply?.conversation
-        let recipients = reply?.recipients(own: own, all: all)
+        let recipients = reply?.recipients(own: own, replyTo: replyTo, all: all)
         to = recipients?.to.map(\.email).joined(separator: ", ") ?? ""
         cc = recipients?.cc.map(\.email).joined(separator: ", ") ?? ""
         subject = reply?.replySubject ?? ""
