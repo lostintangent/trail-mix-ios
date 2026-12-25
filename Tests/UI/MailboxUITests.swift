@@ -11,6 +11,24 @@ final class MailboxUITests: XCTestCase {
         return app
     }
 
+    func testSearchOpensTheMatchingAttachment() {
+        let app = launch()
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("trip photos")
+        let result = app.descendants(matching: .any)["conversation.Trip photos"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.exists)
+        result.tap()
+        let attachment = app.buttons["ridge.png"]
+        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
+        attachment.tap()
+        XCTAssertTrue(app.otherElements["Image canvas"].firstMatch.waitForExistence(timeout: 8))
+        capture("Photo")
+    }
+
     func testNewMessageSurvivesRelaunch() {
         let app = launch()
         let compose = app.buttons["Compose"]
