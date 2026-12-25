@@ -10,6 +10,7 @@ public final class Draft {
     var cache: String
     var account: String
     var parent: MessageRef?
+    var conversation: String?
     var to: String
     var cc: String
     var subject: String
@@ -22,6 +23,7 @@ public final class Draft {
         self.cache = cache
         self.account = account
         parent = reply?.id
+        conversation = reply?.conversation
         let recipients = reply?.recipients(own: own, all: all)
         to = recipients?.to.map(\.email).joined(separator: ", ") ?? ""
         cc = recipients?.cc.map(\.email).joined(separator: ", ") ?? ""

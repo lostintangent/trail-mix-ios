@@ -62,9 +62,11 @@ public struct SignIn: Sendable {
         ])
         let access = AccessGrant(service: service, tokens: tokens)
         do {
-            return try await MailroomClient(personal: access)
+            let client = try await MailroomClient(personal: access)
+            try await access.remember(cache: client.cache, in: SessionKeychain())
+            return client
         } catch {
-            await access.signOut()
+            try? await access.signOut()
             throw error
         }
     }

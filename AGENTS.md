@@ -16,11 +16,11 @@ Use Xcode 27.3, Swift 6 and an iOS 27.2 minimum. If Command Line Tools are selec
 
 The root package follows GistPad. Shared modules in `Sources/Shared` do not import features. Features in `Sources/Features` own their UI and state. Match folder names to Swift modules and mirror them under `Tests`. Use Swift Testing for logic and XCUITest for the small set of flows that need the running app. Run `swift test` from the root.
 
-The [sample mailbox](Sources/Features/Mailbox/Sample) uses the demo provider’s stories, illustrations and files at [a28daa2](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Its threads hold the summary, messages newest first and corresponding text bodies. Only the sample shifts dates for display.
+The app opens the saved Mailroom or offers Sign In. Keep the demo provider on the test server and all fixture mail in test targets. Display the selected folder with just the account name or All Accounts below it. Keep native Edit on the left and use pull to refresh, including on empty lists. The [test fixture](Tests/Features/MailboxTests/Fixtures/Mailbox.json) contains stories from the [demo provider](https://github.com/lostintangent/trail-mix/tree/a28daa2fea727a1ac4c3f939db8e166e2c7ad8c6/src/features/providers/demo). Never ship its mailbox or shift server dates. Run connected UI tests against an isolated local demo on port 5732.
 
 ## Build and verify
 
-Open `TrailMix.xcworkspace`, which includes the root package and `TrailMix.xcodeproj`. Use `xcrun xcodeproj` for project changes. The app target in `Sources/App` owns its icon, signing and SwiftData container. `Tests/UI` uses a fresh on-disk store for each test so a relaunch sees just that test’s edits.
+Open `TrailMix.xcworkspace`, which includes the root package and `TrailMix.xcodeproj`. Use `xcrun xcodeproj` for project changes. The app target in `Sources/App` owns its icon, signing and SwiftData container. `Tests/UI` uses a fresh on-disk store and Keychain entry for each test so a relaunch sees just that test’s edits.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

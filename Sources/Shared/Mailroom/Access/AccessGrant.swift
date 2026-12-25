@@ -1,11 +1,12 @@
 import Foundation
 
-/// Keep the grant in memory for the first read-only connection. Refreshes share a single exchange.
+/// One refresh is shared by concurrent queries, attachments and the live socket.
 actor AccessGrant {
     nonisolated let service: OAuthService
     private var accessToken: String?
     private var refreshToken: String?
     private var expires: Date
+    private var persistence: (cache: String, store: any SessionStore)?
     private var renewing: Task<OAuthService.Tokens, Error>?
 
     init(service: OAuthService, tokens: OAuthService.Tokens) {
@@ -13,6 +14,22 @@ actor AccessGrant {
         accessToken = tokens.accessToken
         refreshToken = tokens.refreshToken
         expires = .now.addingTimeInterval(Double(tokens.expiresIn))
+    }
+
+    init(service: OAuthService, session: SavedSession, store: any SessionStore) {
+        self.service = service
+        accessToken = session.accessToken
+        refreshToken = session.refreshToken
+        expires = session.expires
+        persistence = (session.cache, store)
+    }
+
+    func remember(cache: String, in store: any SessionStore) throws {
+        guard let accessToken, let refreshToken else { throw MailroomError.signInRequired }
+        try store.write(SavedSession(origin: service.origin, cache: cache, endpoints: service.endpoints,
+                                     clientID: service.clientID, accessToken: accessToken,
+                                     refreshToken: refreshToken, expires: expires))
+        persistence = (cache, store)
     }
 
     func token(rejected: String? = nil) async throws -> String {
@@ -34,10 +51,13 @@ actor AccessGrant {
         accessToken = result.accessToken
         self.refreshToken = result.refreshToken ?? refreshToken
         expires = .now.addingTimeInterval(Double(result.expiresIn))
+        if let persistence { try remember(cache: persistence.cache, in: persistence.store) }
         return result.accessToken
     }
 
-    func signOut() async {
+    func signOut() async throws {
+        try persistence?.store.clear()
+        persistence = nil
         let refresh = refreshToken
         renewing?.cancel()
         accessToken = nil

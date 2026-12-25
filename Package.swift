@@ -14,12 +14,12 @@ let package = Package(
         .target(name: "Mailroom", path: "Sources/Shared/Mailroom"),
         .target(
             name: "Mailbox", dependencies: ["Mailroom"], path: "Sources/Features/Mailbox",
-            resources: [.process("Sample")], swiftSettings: mainActor),
+            resources: [.process("Resources")], swiftSettings: mainActor),
         .testTarget(
             name: "MailroomTests", dependencies: ["Mailroom"], path: "Tests/Shared/MailroomTests",
             resources: [.copy("Fixtures/push-interop.json")]),
         .testTarget(
-            name: "MailboxTests", dependencies: ["Mailbox"], path: "Tests/Features/MailboxTests",
+            name: "MailboxTests", dependencies: ["Mailbox"], path: "Tests/Features/MailboxTests", resources: [.copy("Fixtures/Mailbox.json")],
             swiftSettings: mainActor),
     ]
 )

@@ -79,3 +79,50 @@ private let origin = URL(string: "https://mail.example")!
     #expect(MailroomUpdate(message: Data(#"{"changed":"conversations"}"#.utf8)) == nil)
     #expect(MailroomUpdate(message: Data(#"{"changed":"opened"}"#.utf8)) == nil)
 }
+
+@Test func messagePartsPreserveFolderBoundariesAndRejectDotSegments() throws {
+    let ref = MessageRef(account: "personal", path: "Projects/Toy Box", uidValidity: 2, uid: 7)
+    let url = try ref.partURL(origin: origin, id: "1.2")
+    #expect(url.absoluteString == "https://mail.example/messages/personal/Projects%2FToy%20Box/2/7/1.2")
+    for part in ["", ".", ".."] {
+        #expect(throws: MailroomError.invalidCall) { try ref.partURL(origin: origin, id: part) }
+    }
+}
+
+@Test func bundleMovesStopAtTheVisibleDateAndFlagChangesLeaveOtherFlagsOut() throws {
+    let json = #"""
+    {"id":"b","account":"a","repository":"test/project","date":"2026-12-10T09:12:43.123Z",
+     "newest":{"title":"Test change","kind":"issue"},"threads":2,"count":5,"unread":1,"flagged":false}
+    """#
+    let bundle = try JSONDecoder.mailroom().decode(BundleSummary.self, from: Data(json.utf8))
+    #expect(BundleScope(bundle).through == "2026-12-10T09:12:43.123Z")
+    let flags = try JSONDecoder().decode([String: Bool].self, from: JSONEncoder().encode(FlagChange.seen(false)))
+    #expect(flags == ["seen": false])
+}
+
+@Test func imageRequestsStayAtTheMailroomAndKeepTheOriginalQuery() throws {
+    let address = "https://photos.example.org/a+b.png?width=200&name=A+B%20C"
+    let remote = try #require(URL(string: address))
+    let url = try MailroomClient.imageURL(for: remote, origin: origin)
+    #expect(url.host() == origin.host())
+    #expect(url.path() == "/images")
+    #expect(!url.absoluteString.contains("+"))
+    let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+    #expect(parts.queryItems == [URLQueryItem(name: "url", value: address)])
+    for invalid in ["file:///private/test", "data:text/html,bad", "https://x:y@example.org/"] {
+        let url = try #require(URL(string: invalid))
+        #expect(throws: MailroomError.invalidCall) { try MailroomClient.imageURL(for: url, origin: origin) }
+    }
+    #expect(throws: MailroomError.invalidResponse) { try MailImage(data: Data([0]), type: "text/html") }
+    #expect(throws: MailroomError.invalidResponse) { try MailImage(data: Data([0]), type: "image/png;malformed") }
+}
+
+@Test func inlineImageIdentifiersDecodeFromTheWire() throws {
+    let data = Data(#"""
+    {"text":"hello","html":"<img src=\"cid:hello\">",
+     "attachments":[{"id":"1","contentId":"hello","type":"image/png","name":"Preview","size":412}]}
+    """#.utf8)
+    let body = try JSONDecoder.mailroom().decode(MessageBody.self, from: data)
+    #expect(body.html?.contains("cid:hello") == true)
+    #expect(body.attachments.first?.contentId == "hello")
+}

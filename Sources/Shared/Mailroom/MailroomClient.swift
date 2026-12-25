@@ -1,6 +1,6 @@
 import Foundation
 
-/// A connection belongs to one Mailroom. Personal connections allow only queries.
+/// A connection belongs to one Mailroom. A change must still belong to that Mailroom when it leaves the phone.
 public struct MailroomClient: Sendable {
     public let origin: URL
     public let cache: String
@@ -14,16 +14,6 @@ public struct MailroomClient: Sendable {
         let visitor: Bool?
     }
 
-    public static func demo() async throws -> Self {
-        try await Self(origin: URL(string: "https://trail-mix-demo.lostintangent.workers.dev")!, visitor: true)
-    }
-
-    #if DEBUG
-    public static func localDemo(port: UInt16) async throws -> Self {
-        try await Self(origin: URL(string: "http://localhost:\(port)")!, visitor: false)
-    }
-    #endif
-
     init(personal access: AccessGrant) async throws {
         self.access = access
         origin = access.service.origin
@@ -35,12 +25,13 @@ public struct MailroomClient: Sendable {
         cache = device.cache
     }
 
-    public func signOut() async {
-        await access?.signOut()
+    public func signOut() async throws {
+        try await access?.signOut()
         transport.session.invalidateAndCancel()
     }
 
-    private init(origin: URL, visitor: Bool) async throws {
+    #if DEBUG
+    init(testOrigin origin: URL, visitor: Bool) async throws {
         access = nil
         self.origin = origin
         self.visitor = visitor
@@ -61,6 +52,8 @@ public struct MailroomClient: Sendable {
         }
     }
 
+    #endif
+
     private func ask<Result: Decodable>(_ request: URLRequest) async throws -> Result {
         guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
         return try await transport.answer(request, access: access)
@@ -69,7 +62,7 @@ public struct MailroomClient: Sendable {
     /// Check before resuming a saved operation. A new visitor or an erase means a different mailbox.
     public func verifyIdentity() async throws {
         let current: Device = try await ask(transport.request("thisDevice"))
-        guard current.cache == cache, !visitor || current.visitor == true else {
+        guard current.cache == cache, (current.visitor == true) == visitor else {
             throw MailroomError.sessionChanged
         }
     }
@@ -87,16 +80,25 @@ public struct MailroomClient: Sendable {
         try await ask(transport.request("folders"))
     }
 
-    public func conversations(in folder: FolderRef, at offset: Int = 0) async throws -> Page<InboxItem> {
+    public func conversations(in folder: FolderRef, unread: Bool = false, at offset: Int = 0) async throws -> Page<InboxItem> {
         struct View: Encodable {
             let `in` = "folder"
             let folder: FolderRef
+            let unread: Bool?
         }
-        return try await ask(transport.request("conversations", View(folder: folder), offset))
+        return try await ask(transport.request("conversations", View(folder: folder, unread: unread ? true : nil), offset))
     }
 
-    public func inbox(at offset: Int = 0) async throws -> Page<InboxItem> {
-        try await ask(transport.request("conversations", ["in": "inbox"], offset))
+    public func inbox(unread: Bool = false, at offset: Int = 0) async throws -> Page<InboxItem> {
+        struct View: Encodable {
+            let `in` = "inbox"
+            let unread: Bool?
+        }
+        return try await ask(transport.request("conversations", View(unread: unread ? true : nil), offset))
+    }
+
+    public func flagged(at offset: Int = 0) async throws -> Page<InboxItem> {
+        try await ask(transport.request("conversations", ["in": "flagged"], offset))
     }
 
     public func search(_ text: String, at offset: Int = 0) async throws -> Page<InboxItem> {
@@ -125,13 +127,56 @@ public struct MailroomClient: Sendable {
     }
 
     public func move(_ messages: [MessageRef], to role: FolderRole) async throws -> [Moved] {
-        try await verifyDemoWrite()
+        try await verifyIdentity()
         return try await ask(transport.request("move", messages, role))
     }
 
     public func move(_ messages: [MessageRef], to folder: FolderRef) async throws -> [Moved] {
-        try await verifyDemoWrite()
+        try await verifyIdentity()
         return try await ask(transport.request("move", messages, folder))
+    }
+
+    public func move(_ bundle: BundleSummary, to role: FolderRole) async throws -> [Moved] {
+        try await verifyIdentity()
+        return try await ask(transport.request("move", BundleScope(bundle), role))
+    }
+
+    public func setFlags(_ messages: [MessageRef], _ change: FlagChange) async throws -> [MessageRef] {
+        try await verifyIdentity()
+        return try await ask(transport.request("setFlags", messages, change))
+    }
+
+    public func setFlags(_ bundle: BundleSummary, _ change: FlagChange) async throws -> [MessageRef] {
+        try await verifyIdentity()
+        return try await ask(transport.request("setFlags", BundleScope(bundle), change))
+    }
+
+    public func attachment(_ file: MessageBody.Attachment, in message: MessageRef) async throws -> Data {
+        try await verifyIdentity()
+        return try await transport.bytes(at: message.partURL(origin: origin, id: file.id), access: access)
+    }
+
+    /// WebKit never receives a cookie or bearer. The deployment fetches approved images.
+    public func image(_ remote: URL) async throws -> MailImage {
+        guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
+        return try await transport.image(at: Self.imageURL(for: remote, origin: origin), access: access)
+    }
+
+    static func imageURL(for remote: URL, origin: URL) throws -> URL {
+        guard ["https", "http"].contains(remote.scheme?.lowercased()), remote.host() != nil,
+              remote.user == nil, remote.password == nil,
+              var parts = URLComponents(url: origin.appending(path: "images"), resolvingAgainstBaseURL: false)
+        else { throw MailroomError.invalidCall }
+        parts.queryItems = [URLQueryItem(name: "url", value: remote.absoluteString)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        guard let url = parts.url else { throw MailroomError.invalidCall }
+        return url
+    }
+
+    public func avatar(_ key: String) async throws -> Data {
+        guard key.wholeMatch(of: /^[0-9a-f]{64}$/) != nil else { throw MailroomError.invalidCall }
+        guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
+        return try await transport.bytes(at: origin.appending(path: "avatars").appending(path: key), access: access)
     }
 
     public func saveDraft(_ save: DraftSave, isAgain: Bool) async throws -> MessageRef {

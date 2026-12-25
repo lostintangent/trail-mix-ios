@@ -3,6 +3,16 @@ import Testing
 @testable import Mailroom
 
 #if DEBUG
+private extension MailroomClient {
+    static func demo() async throws -> Self {
+        try await Self(testOrigin: URL(string: "https://trail-mix-demo.lostintangent.workers.dev")!, visitor: true)
+    }
+
+    static func localDemo(port: UInt16) async throws -> Self {
+        try await Self(testOrigin: URL(string: "http://localhost:\(port)")!, visitor: false)
+    }
+}
+
 /// Only a loopback port or the fixed public demo is accepted. The client checks both providers first.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] != nil))
 func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {

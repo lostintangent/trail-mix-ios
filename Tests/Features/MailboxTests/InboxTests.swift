@@ -1,64 +1,48 @@
 import Foundation
+import Mailroom
 import Testing
 @testable import Mailbox
 
-@Test func sampleHasCompleteConversations() throws {
-    let mailbox = Mailbox(sample: try .load())
-    #expect(mailbox.accounts.count == 2)
-    #expect(mailbox.threads.count == 13)
-    for thread in mailbox.threads {
-        #expect(mailbox.account(for: thread.summary.account) != nil)
-        #expect(thread.messages.count == thread.summary.count)
-        #expect(thread.bodies.count == thread.messages.count)
-        #expect(thread.messages.allSatisfy { $0.conversation == thread.id })
-        #expect(Set(thread.messages.map(\.id)).count == thread.messages.count)
-        #expect(thread.bodies.allSatisfy { $0.text?.isEmpty == false })
+/// Test data only. The app uses the same Mailroom queries for every connection.
+struct SampleMailbox: Decodable {
+    struct Thread: Decodable {
+        let messages: [Message]
+        let summary: ConversationSummary
+        let bodies: [MessageBody]
+    }
+    let accounts: [Account]
+    let threads: [Thread]
+
+    static func load() throws -> Self {
+        let file = try #require(Bundle.module.url(forResource: "Mailbox", withExtension: "json"))
+        return try JSONDecoder.mailroom().decode(Self.self, from: Data(contentsOf: file))
     }
 }
 
-@Test func searchesAndFiltersStayWithinTheSelectedMailbox() throws {
-    let mailbox = Mailbox(sample: try .load())
-    mailbox.search = "ada MIGRATION"
-    let plan = try #require(mailbox.visible.first)
-    #expect(mailbox.visible.count == 1)
-    mailbox.accountID = "work"
-    #expect(mailbox.visible.isEmpty)
-    mailbox.accountID = nil
-    mailbox.onlyUnread = true
-    #expect(mailbox.visible.count == 1)
-    mailbox.unread.remove(plan.id)
-    #expect(mailbox.visible.isEmpty)
-    mailbox.onlyUnread = false
-    mailbox.archived.insert(plan.id)
-    #expect(mailbox.visible.isEmpty)
-    mailbox.folder = .archive
-    #expect(mailbox.visible.map(\.id) == [plan.id])
+@Test func bulkMovesUseFolderRolesAndLeaveOtherCopiesAlone() throws {
+    let thread = try #require(SampleMailbox.load().threads.first)
+    let account = thread.summary.account
+    let folders = try JSONDecoder().decode([MailFolder].self, from: Data(#"""
+      [{"path":"INBOX","account":"\#(account)","role":"inbox","name":"Other","unread":1,"total":2},
+       {"path":"Sent","account":"\#(account)","role":"sent","name":"Inbox","unread":0,"total":1}]
+      """#.utf8))
+    let inbox = thread.messages.filter { $0.path == "INBOX" }.map(\.id)
+    #expect(inbox.count == 2)
+    let messages = thread.messages
+    #expect(MailAction.trash.targets(in: messages, scope: MailScope(), folders: folders) == inbox)
+    #expect(MailAction.archive.targets(in: messages, scope: MailScope(search: "migration"), folders: folders) == inbox)
+    #expect(MailAction.trash.targets(in: messages, scope: MailScope(account: "other"), folders: folders).isEmpty)
+    #expect(MailAction.restore.targets(in: messages, scope: MailScope(folder: .trash), folders: folders).isEmpty)
+    #expect(MailAction.trash.targets(in: messages, scope: MailScope(), folders: []).isEmpty)
 }
 
-@Test func trashOnlyMovesVisibleSelectionsAndRestoresTheirPreviousFolders() throws {
-    let mailbox = Mailbox(sample: try .load())
-    let first = try #require(mailbox.visible.first)
-    let other = try #require(mailbox.visible.first { $0.summary.account != first.summary.account })
-    let ids = Set([first.id, other.id])
-    mailbox.flagged = ids
-    mailbox.accountID = first.summary.account
-    mailbox.moveToTrash(ids)
-    #expect(mailbox.trashed == [first.id])
-    mailbox.accountID = nil
-    mailbox.archived.insert(other.id)
-    mailbox.folder = .flagged
-    #expect(mailbox.visible.map(\.id) == [other.id])
-    mailbox.moveToTrash(ids)
-    #expect(mailbox.visible.isEmpty)
-    mailbox.folder = .archive
-    #expect(mailbox.visible.isEmpty)
-    mailbox.folder = .trash
-    #expect(Set(mailbox.visible.map(\.id)) == ids)
-    mailbox.restore(ids)
-    #expect(mailbox.visible.isEmpty)
-    mailbox.folder = .archive
-    #expect(mailbox.visible.map(\.id) == [other.id])
-    mailbox.folder = .inbox
-    #expect(mailbox.visible.contains { $0.id == first.id })
-    #expect(mailbox.flagged == ids)
+@Test func readingAndUnflaggingApplyToTheThreadWhileFlaggingAndUnreadTargetOnlyTheNewest() throws {
+    let messages = try #require(SampleMailbox.load().threads.first).messages
+    let newest = try #require(messages.first)
+    for action in [MailAction.flagged(true), .seen(false)] {
+        #expect(action.targets(in: messages.reversed(), scope: MailScope(), folders: []) == [newest.id])
+    }
+    for action in [MailAction.flagged(false), .seen(true)] {
+        #expect(action.targets(in: messages, scope: MailScope(), folders: []) == messages.map(\.id))
+    }
 }

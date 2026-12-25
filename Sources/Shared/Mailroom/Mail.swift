@@ -7,6 +7,7 @@ public struct Account: Decodable, Identifiable, Sendable {
     public let fromName: String?
     public let stamp: String
     public let provider: String
+    public let allowImagesFrom: [String]?
 }
 
 public struct Address: Codable, Hashable, Sendable {
@@ -46,6 +47,7 @@ public struct Message: Decodable, Identifiable, Sendable {
     public let date: Date
     public let preview: String
     public let verified: Bool
+    public let avatar: String?
 }
 
 public struct ConversationSummary: Decodable, Identifiable, Sendable {
@@ -60,6 +62,7 @@ public struct ConversationSummary: Decodable, Identifiable, Sendable {
     public let unread: Int
     public let flagged: Bool
     public let hasAttachments: Bool
+    public let avatar: String?
 
     public var title: String {
         let trimmed = subject.replacing(/^\s*(?i:re)\s*(?:\[\d+\])?\s*:\s*/, with: "")
@@ -74,6 +77,7 @@ public struct ConversationSummary: Decodable, Identifiable, Sendable {
 
 public struct MessageBody: Decodable, Sendable {
     public let text: String?
+    public let html: String?
     public let attachments: [Attachment]
 
     public struct Attachment: Decodable, Identifiable, Sendable {
@@ -81,6 +85,7 @@ public struct MessageBody: Decodable, Sendable {
         public let name: String
         public let type: String
         public let size: Int
+        public let contentId: String?
     }
 }
 

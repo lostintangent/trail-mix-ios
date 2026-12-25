@@ -2,23 +2,29 @@
 
 A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-mix), the mail client you host yourself. Built in SwiftUI for iOS 27.2 and later, including iPhone Duo.
 
-The app opens with two sample accounts from Trail Mix’s demo provider. Search both inboxes, open a thread, preview a photo or PDF, and start a reply. Tap Edit to select multiple conversations and move them to Trash. In Trash, use Edit to restore them to their previous mailboxes. Drafts stay on this iPhone, even if the app closes while you type. Other sample changes, including flags, archive and trash, reset on launch.
-
 ## Connect
 
-Choose **Mailboxes → Connect to Trail Mix**. Try the temporary public demo, or enter the HTTPS address of a Trail Mix deployment that has enabled [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and accepts `mx.trl.trailmix:/oauth/callback`. Complete sign-in in the system browser sheet. The app keeps the grant in memory, refreshes it while running and asks you to sign in again after relaunch.
+Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address of another Trail Mix deployment. The server must enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and accept `mx.trl.trailmix:/oauth/callback`. Complete sign-in in the system browser sheet. The app stores the grant in this iPhone’s Keychain. On relaunch it renews the access token if needed and checks the Mailroom identity before opening mail. If you’re offline, reconnect and tap **Try Again**. When the grant expires, sign in again.
 
-Connected mail is read-only in this build. Browse the unified Inbox, switch accounts, search, and open a repository bundle or conversation. Messages with no plain text show a preview, and files are listed by name. Personal mail never uses the sample draft store. Closing the connection returns to the sample. Sign Out also attempts to revoke your refresh token.
+**Sign Out** removes the grant from the phone and attempts to revoke it on the server. Your local drafts stay on this phone and reappear only when you sign in to the same Mailroom.
+
+## Read and organize mail
+
+Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. Swipe to change read status, flag or archive. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
+
+The reader shows plain text and a safe subset of HTML. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
+
+New messages and replies are saved on this iPhone, isolated by server and Mailroom. Open Drafts to resume. This build does not sync drafts or send from the composer yet.
 
 ## Run
 
-Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select an iPhone simulator. No server or credentials are needed.
+Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select an iPhone simulator. Reading mail requires a Trail Mix deployment with Managed OAuth enabled.
 
 Run `swift test` to check the Mailroom types, inbox and draft store. Use Product → Test in Xcode for the iPhone flows, including terminating and relaunching the app mid-reply. See [AGENTS.md](AGENTS.md) for project conventions and mail safety.
 
 ## Test with a demo Mailroom
 
-The Swift package uses Trail Mix’s [native API](https://github.com/lostintangent/trail-mix/blob/main/src/features/mailroom/client/contract.ts). Regular package tests run offline. The connected UI test runs only with a local development server on port 5732.
+The Swift package uses Trail Mix’s [native API](https://github.com/lostintangent/trail-mix/blob/main/src/features/mailroom/client/contract.ts). Regular package tests run offline. UI tests that open mail require a clean local demo server on port 5732 with the seeded stories. They change only simulated mail.
 
 With a separate Trail Mix development server running on localhost and `DEMO_MAILBOX` enabled, run `TRAIL_MIX_DEMO=5732 swift test` with its port. Both accounts must use the demo provider. The tests repeat a save and a Send, undo twice, then check a separate simulated delivery to the same account. They move only the two copies of that test message to Trash and restore them.
 

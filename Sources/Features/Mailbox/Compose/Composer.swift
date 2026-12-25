@@ -74,7 +74,7 @@ struct Composer: View {
             }
             .padding(.horizontal, 20)
             .navigationTitle(draft.parent == nil ? "New Message" : "Reply")
-            .navigationSubtitle(failed ? "Not Saved" : "Sample · On My iPhone")
+            .navigationSubtitle(failed ? "Not Saved" : "On My iPhone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

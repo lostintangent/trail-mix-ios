@@ -6,7 +6,7 @@ struct OAuthService: Sendable {
     let clientID: String
     let transport: Transport
 
-    struct Endpoints: Decodable, Sendable {
+    struct Endpoints: Codable, Sendable {
         let issuer: URL
         let authorizationEndpoint: URL
         let registrationEndpoint: URL?
@@ -61,7 +61,7 @@ struct OAuthService: Sendable {
         guard let registration = endpoints.registrationEndpoint else { throw MailroomError.accessNotConfigured }
 
         // A dynamic public client ID is reusable. No credential goes in preferences.
-        let key = "OAuth.client.\(origin.absoluteString).\(issuer.absoluteString)"
+        let key = "OAuth.client.v2.\(origin.absoluteString).\(issuer.absoluteString)"
         let clientID: String
         if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
             clientID = existing
@@ -71,7 +71,10 @@ struct OAuthService: Sendable {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "client_name": "Trail Mix", "redirect_uris": [SignIn.callback], "token_endpoint_auth_method": "none"
+                "client_name": "Trail Mix",
+                "client_uri": "https://github.com/lostintangent/trail-mix",
+                "logo_uri": "https://raw.githubusercontent.com/lostintangent/trail-mix/main/public/icons/icon-192.png",
+                "redirect_uris": [SignIn.callback], "token_endpoint_auth_method": "none"
             ])
             let registered: Registered = try await transport.oauth(request)
             guard !registered.clientId.isEmpty else { throw MailroomError.invalidResponse }

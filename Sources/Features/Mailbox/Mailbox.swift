@@ -2,91 +2,215 @@ import Foundation
 import Mailroom
 import Observation
 
-/// One of the demo provider's conversations, with the message bodies fetched ahead of time.
-struct SampleConversation: Decodable, Identifiable {
-    let summary: ConversationSummary
-    let messages: [Message]
-    let bodies: [MessageBody]
-    var id: String { summary.id }
+enum Folder: String, CaseIterable, Identifiable {
+    case inbox = "Inbox", flagged = "Flagged", archive = "Archive", trash = "Trash"
+    var id: Self { self }
+
+    var symbol: String {
+        switch self {
+        case .inbox: "tray"
+        case .flagged: "flag"
+        case .archive: "archivebox"
+        case .trash: "trash"
+        }
+    }
+
+    var role: FolderRole {
+        switch self {
+        case .inbox, .flagged: .inbox
+        case .archive: .archive
+        case .trash: .trash
+        }
+    }
 }
 
-struct SampleMailbox: Decodable {
-    let accounts: [Account]
-    let threads: [SampleConversation]
+struct MailScope: Equatable {
+    var account: String?
+    var folder = Folder.inbox
+    var unread = false
+    var search = ""
+    var bundle: String?
+    var repository: String?
 
-    static func load() throws -> Self {
-        guard let file = Bundle.module.url(forResource: "Mailbox", withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        return try JSONDecoder.mailroom().decode(Self.self, from: Data(contentsOf: file))
+    var title: String {
+        if !search.isEmpty { return "Search" }
+        return repository ?? folder.rawValue
+    }
+
+    func includes(_ folder: MailFolder) -> Bool {
+        if !search.isEmpty { return folder.role != .sent && folder.role != .drafts }
+        return folder.role == self.folder.role && (account == nil || folder.account == account)
     }
 }
 
 @Observable
 final class Mailbox {
-    enum Folder: String, CaseIterable, Identifiable {
-        case inbox = "Inbox", flagged = "Flagged", archive = "Archive", trash = "Trash"
-        var id: Self { self }
+    let client: MailroomClient
+    var scope = MailScope()
+    private(set) var accounts: [Account] = []
+    private(set) var folders: [MailFolder] = []
+    private(set) var items: [InboxItem] = []
+    private(set) var next: Int?
+    private(set) var loading = true
+    private(set) var failed = false
+    private(set) var expired = false
+    private(set) var revision = 0
+    private var generation = 0
+    var moving = false
+    var failure: String?
+    var originals: [MessageRef: FolderRef] = [:]
 
-        var symbol: String {
-            switch self {
-            case .inbox: "tray"
-            case .flagged: "flag"
-            case .archive: "archivebox"
-            case .trash: "trash"
+    init(client: MailroomClient) {
+        self.client = client
+    }
+
+    var subtitle: String {
+        guard scope.search.isEmpty, let id = scope.account else { return "All Accounts" }
+        return accounts.first { $0.id == id }?.name ?? "All Accounts"
+    }
+
+    func changeScope() async {
+        generation += 1
+        items = []
+        next = nil
+        loading = true
+        failed = false
+        if !scope.search.isEmpty {
+            do { try await Task.sleep(for: .milliseconds(280)) } catch { return }
+        }
+        await refresh()
+    }
+
+    func refresh() async {
+        generation += 1
+        let request = generation
+        let current = scope
+        let limit = items.count
+        do {
+            try await client.verifyIdentity()
+            async let accounts = client.accounts()
+            let folders = try await client.folders()
+            var (rows, cursor) = try await page(for: current, folders: folders, at: 0)
+            while let offset = cursor, rows.count < limit {
+                let (more, following) = try await page(for: current, folders: folders, at: offset)
+                rows += more
+                cursor = following
             }
+            let listed = try await accounts
+            guard request == generation, current == scope, !Task.isCancelled else { return }
+            self.accounts = listed
+            self.folders = folders
+            var seen: Set<String> = []
+            items = rows.filter { seen.insert($0.id).inserted }
+            next = cursor
+            revision += 1
+            failed = false
+        } catch {
+            guard request == generation, current == scope, !Task.isCancelled else { return }
+            handle(error)
+        }
+        loading = false
+    }
+
+    func fetchMore(at offset: Int) async {
+        let request = generation
+        let current = scope
+        do {
+            let (more, cursor) = try await page(for: current, folders: folders, at: offset)
+            guard generation == request, scope == current, next == offset, !Task.isCancelled else { return }
+            var seen = Set(items.map(\.id))
+            items += more.filter { seen.insert($0.id).inserted }
+            next = cursor
+        } catch {
+            if request == generation && !Task.isCancelled { handle(error) }
         }
     }
 
-    let accounts: [Account]
-    let threads: [SampleConversation]
-    let dateOffset: TimeInterval
-    var folder = Folder.inbox
-    var accountID: String?
-    var onlyUnread = false
-    var search = ""
-    var unread: Set<String>
-    var flagged: Set<String>
-    var archived: Set<String> = []
-    private(set) var trashed: Set<String> = []
-
-    /// A stale selection must never act on mail outside the current search or account.
-    func moveToTrash(_ ids: Set<String>) {
-        trashed.formUnion(ids.intersection(visible.map(\.id)))
-    }
-
-    func restore(_ ids: Set<String>) {
-        trashed.subtract(ids)
-    }
-
-    init(sample: SampleMailbox, now: Date = .now) {
-        accounts = sample.accounts
-        threads = sample.threads.sorted { $0.summary.date > $1.summary.date }
-        dateOffset = now.timeIntervalSince(threads.first?.summary.date ?? now) - 300
-        unread = Set(threads.filter { $0.summary.unread > 0 }.map(\.id))
-        flagged = Set(threads.filter { $0.summary.flagged }.map(\.id))
-    }
-
-    func account(for id: Account.ID) -> Account? {
-        accounts.first { $0.id == id }
-    }
-
-    var visible: [SampleConversation] {
-        let words = search.split(whereSeparator: \.isWhitespace)
-        return threads.filter { thread in
-            let row = thread.summary
-            if let accountID, row.account != accountID { return false }
-            guard trashed.contains(row.id) == (folder == .trash) else { return false }
-            if onlyUnread && !unread.contains(row.id) { return false }
-            switch folder {
-            case .inbox where archived.contains(row.id): return false
-            case .archive where !archived.contains(row.id): return false
-            case .flagged where !flagged.contains(row.id): return false
-            default: break
+    func watch() async {
+        var failures = 0
+        while !Task.isCancelled && !expired {
+            do {
+                for try await update in try await client.updates() {
+                    try Task.checkCancellation()
+                    if update == .everything { expire(); return }
+                    failures = 0
+                    if update != .outbox { await refresh() }
+                }
+            } catch {
+                if Task.isCancelled { return }
+                if isSessionFailure(error) { expire(); return }
             }
-            guard !words.isEmpty else { return true }
-            let fields = [row.subject, row.preview] + (row.senders + row.recipients).flatMap { [$0.displayName, $0.email] }
-            return words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
+            failures += 1
+            let wait = MailroomError.unavailable(retryAfter: nil).retryDelay(afterFailures: failures)
+            do { try await Task.sleep(for: wait ?? .seconds(30)) } catch { return }
         }
+    }
+
+    private func handle(_ error: Error) {
+        if isSessionFailure(error) { expire() }
+        else { failed = true }
+    }
+
+    func expire() {
+        generation += 1
+        items = []
+        accounts = []
+        folders = []
+        expired = true
+    }
+
+    private func page(for scope: MailScope, folders: [MailFolder], at offset: Int) async throws -> ([InboxItem], Int?) {
+        if !scope.search.isEmpty {
+            let page = try await client.search(scope.search, at: offset)
+            return (page.items, page.next)
+        }
+        if let id = scope.bundle {
+            let page = try await client.bundle(id, at: offset)
+            return (page.items.map(InboxItem.conversation), page.next)
+        }
+        if scope.folder == .flagged {
+            let page = try await client.flagged(at: offset)
+            return (page.items, page.next)
+        }
+        if scope.folder == .inbox && scope.account == nil {
+            let page = try await client.inbox(unread: scope.unread, at: offset)
+            return (page.items, page.next)
+        }
+        let matching = folders.filter(scope.includes)
+        guard matching.count != 1 else {
+            let page = try await client.conversations(in: matching[0].id, unread: scope.unread, at: offset)
+            return (page.items, page.next)
+        }
+        // Archive and Trash are per account. Merge their newest prefixes before slicing a unified page.
+        let end = offset + 50
+        var rows: [InboxItem] = []
+        var hasMore = false
+        for folder in matching {
+            var cursor: Int? = 0
+            while let start = cursor, start < end {
+                let page = try await client.conversations(in: folder.id, unread: scope.unread, at: start)
+                rows += page.items
+                cursor = page.next
+            }
+            hasMore = hasMore || cursor != nil
+        }
+        rows.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+        return (Array(rows.dropFirst(offset).prefix(50)), hasMore || rows.count > end ? end : nil)
+    }
+}
+
+extension InboxItem {
+    var date: Date {
+        switch self {
+        case .conversation(let summary): summary.date
+        case .bundle(let bundle): bundle.date
+        }
+    }
+}
+
+func isSessionFailure(_ error: Error) -> Bool {
+    switch error {
+    case MailroomError.sessionChanged, MailroomError.signInRequired, MailroomError.accessNotConfigured: true
+    default: false
     }
 }

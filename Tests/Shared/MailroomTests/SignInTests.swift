@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Mailroom
 
@@ -82,6 +83,19 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
              "revocation_endpoint":"\#(issuer)/revoke"}
             """#
         case ("example.cloudflareaccess.com", "/register"):
+            let fields: [String: Any]?
+            if let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                fields = try? JSONSerialization.jsonObject(with: stream) as? [String: Any]
+            } else {
+                fields = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            }
+            #expect(fields?["client_name"] as? String == "Trail Mix")
+            #expect(fields?["client_uri"] as? String == "https://github.com/lostintangent/trail-mix")
+            #expect(fields?["logo_uri"] as? String == "https://raw.githubusercontent.com/lostintangent/trail-mix/main/public/icons/icon-192.png")
+            #expect(fields?["redirect_uris"] as? [String] == [SignIn.callback])
+            #expect(fields?["token_endpoint_auth_method"] as? String == "none")
             status = 201
             body = #"{"client_id":"example"}"#
         case ("example.cloudflareaccess.com", "/token"):
@@ -98,10 +112,15 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
             } else {
                 body = #"{"cache":"example","notified":false}"#
             }
+        case ("mail.example", "/api/move"), ("mail.example", "/api/setFlags"):
+            #expect(authorization == "Bearer test-access")
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Origin") == origin)
+            body = "[]"
         case ("mail.example", "/api/accounts"):
             body = "[]"
         default:
-            Issue.record("An unexpected request escaped the read-only client.")
+            Issue.record("Unexpected request during the sign-in test.")
             status = 403
             body = ""
         }
@@ -115,12 +134,13 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Test func personalConnectionRefreshesOnceAndRejectsEveryWriteLocally() async throws {
+@Test func personalConnectionRefreshesOnceAndAllowsTriageButNotSending() async throws {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [AccessStub.self]
     let origin = try SignIn.deployment("mail.example")
     let transport = Transport(origin: origin, configuration: configuration)
-    let key = "OAuth.client.https://mail.example.https://example.cloudflareaccess.com"
+    let key = "OAuth.client.v2.https://mail.example.https://example.cloudflareaccess.com"
+    UserDefaults.standard.removeObject(forKey: key)
     defer { UserDefaults.standard.removeObject(forKey: key) }
     let service = try await OAuthService.discover(through: transport)
     let old = OAuthService.Tokens(
@@ -135,7 +155,79 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     await #expect(throws: MailroomError.readOnly) { try await client.cancelSend(press.id) }
     await #expect(throws: MailroomError.readOnly) { try await client.send(press) }
     await #expect(throws: MailroomError.readOnly) { try await client.saveDraft(save, isAgain: false) }
-    await #expect(throws: MailroomError.readOnly) { try await client.move([ref], to: .trash) }
-    await client.signOut()
+    #expect(try await client.move([ref], to: .trash).isEmpty)
+    #expect(try await client.setFlags([ref], .seen(true)).isEmpty)
+    try await client.signOut()
     await #expect(throws: MailroomError.signInRequired) { try await client.accounts() }
+}
+
+private final class MemoryStore: SessionStore, Sendable {
+    private let value = Synchronization.Mutex<Data?>(nil)
+
+    func read() throws -> SavedSession? {
+        try value.withLock { data in
+            try data.map { try JSONDecoder().decode(SavedSession.self, from: $0) }
+        }
+    }
+
+    func write(_ session: SavedSession) throws {
+        let encoded = try JSONEncoder().encode(session)
+        value.withLock { $0 = encoded }
+    }
+
+    func clear() { value.withLock { $0 = nil } }
+}
+
+private func storedGrant(cache: String = "example", origin: String = "mail.example") throws -> MemoryStore {
+    let issuer = try SignIn.deployment("example.cloudflareaccess.com")
+    let endpoints = OAuthService.Endpoints(issuer: issuer, authorizationEndpoint: issuer.appending(path: "authorize"),
+        registrationEndpoint: issuer.appending(path: "register"), tokenEndpoint: issuer.appending(path: "token"),
+        revocationEndpoint: issuer.appending(path: "revoke"))
+    let record = SavedSession(origin: try SignIn.deployment(origin), cache: cache, endpoints: endpoints,
+                              clientID: "example", accessToken: "expired", refreshToken: "test-refresh",
+                              expires: .distantPast)
+    let store = MemoryStore()
+    try store.write(record)
+    return store
+}
+
+@Test func relaunchRenewsAnExpiredGrantAndSignOutClearsIt() async throws {
+    let store = try storedGrant()
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [AccessStub.self]
+    let restored = try await MailroomClient.restore(from: store, configuration: configuration)
+    let client = try #require(restored)
+    #expect(client.cache == "example")
+    let expiry = try #require(store.read()?.expires)
+    #expect(expiry > Date.now)
+    try await client.signOut()
+    #expect(try store.read() == nil)
+    #expect(try await MailroomClient.restore(from: store, configuration: configuration) == nil)
+}
+
+@Test func aDifferentMailroomNeverResumesEarlierWork() async throws {
+    let store = try storedGrant(cache: "previous")
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [AccessStub.self]
+    await #expect(throws: MailroomError.sessionChanged) {
+        try await MailroomClient.restore(from: store, configuration: configuration)
+    }
+    #expect(try store.read() == nil)
+}
+
+private final class Offline: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+@Test func transientNetworkFailureKeepsTheSavedGrant() async throws {
+    let store = try storedGrant()
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [Offline.self]
+    await #expect(throws: (any Error).self) {
+        try await MailroomClient.restore(from: store, configuration: configuration)
+    }
+    #expect(try store.read()?.cache == "example")
 }

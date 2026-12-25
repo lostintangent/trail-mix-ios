@@ -2,11 +2,15 @@
 import Mailroom
 import SwiftUI
 
-struct ConnectedReader: View {
-    let client: MailroomClient
+struct ConversationReader: View {
+    let mailbox: Mailbox
+    private var client: MailroomClient { mailbox.client }
     let id: String
     let revision: Int
-    let expired: () -> Void
+    let reply: Draft?
+    let compose: (Message, Bool) -> Void
+    let resume: (Draft) -> Void
+    let close: () -> Void
     @State private var messages: [Message] = []
     @State private var expanded: Set<MessageRef> = []
     @State private var loading = true
@@ -19,6 +23,10 @@ struct ConnectedReader: View {
                     Text(newest.subject.isEmpty ? "(No Subject)" : newest.subject)
                         .font(.system(.largeTitle, design: .serif, weight: .bold))
                         .padding(.horizontal, 8).textSelection(.enabled)
+                }
+                if let reply {
+                    Button("Continue Reply", systemImage: "pencil") { resume(reply) }
+                        .padding(.horizontal, 8)
                 }
                 ForEach(messages) { message in
                     let open = message.id == messages.first?.id || expanded.contains(message.id)
@@ -36,7 +44,18 @@ struct ConnectedReader: View {
                             .buttonStyle(.plain)
                         }
                         if open {
-                            ConnectedBody(client: client, message: message, expired: expired)
+                            MessageContent(
+                                client: client, message: message,
+                                account: mailbox.accounts.first { $0.id == message.account },
+                                expired: mailbox.expire)
+                            HStack {
+                                Button("Reply", systemImage: "arrowshape.turn.up.left") { compose(message, false) }
+                                Spacer()
+                                if message.to.count > 1 || !message.cc.isEmpty {
+                                    Button("Reply All", systemImage: "arrowshape.turn.up.left.2") { compose(message, true) }
+                                }
+                            }
+                            .font(.subheadline.weight(.medium))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,6 +84,32 @@ struct ConnectedReader: View {
                 }
             }
         }
+        .toolbar {
+            if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
+                ToolbarItem(placement: .principal) {
+                    if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
+                        Label {
+                            Text(account.name).font(.subheadline.weight(.medium))
+                        } icon: {
+                            Image(systemName: "circle.fill").font(.caption2).foregroundStyle(account.color)
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(summary.flagged ? "Unflag" : "Flag", systemImage: summary.flagged ? "flag.fill" : "flag") {
+                        Task { _ = await mailbox.perform(.flagged(!summary.flagged), on: [row]) }
+                    }
+                    .tint(summary.flagged ? .yellow : .primary)
+                    let folder = mailbox.scope.search.isEmpty ? mailbox.scope.folder : .inbox
+                    Button(folder == .trash ? "Restore" : folder == .archive ? "Inbox" : "Archive",
+                           systemImage: folder == .trash ? "arrow.uturn.backward" : folder == .archive ? "tray" : "archivebox") {
+                        let action: MailAction = folder == .trash ? .restore : folder == .archive ? .inbox : .archive
+                        Task { if await mailbox.perform(action, on: [row]) { close() } }
+                    }
+                }
+            }
+        }
         .task(id: revision) { await load() }
         .refreshable { await load() }
     }
@@ -77,7 +122,7 @@ struct ConnectedReader: View {
             failed = false
         } catch {
             if Task.isCancelled { return }
-            if isSessionFailure(error) { expired() }
+            if isSessionFailure(error) { mailbox.expire() }
             failed = true
         }
         loading = false
@@ -85,7 +130,7 @@ struct ConnectedReader: View {
 
     private func header(_ message: Message, open: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Correspondent(address: message.from, samplePictures: !client.isPersonal)
+            Correspondent(address: message.from, client: client, avatar: message.avatar)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(message.from.displayName).font(.headline).foregroundStyle(Color.primary)
@@ -107,9 +152,10 @@ struct ConnectedReader: View {
     }
 }
 
-private struct ConnectedBody: View {
+private struct MessageContent: View {
     let client: MailroomClient
     let message: Message
+    let account: Account?
     let expired: () -> Void
     @State private var content: MessageBody?
     @State private var failed = false
@@ -117,14 +163,19 @@ private struct ConnectedBody: View {
     var body: some View {
         Group {
             if let content {
-                if let text = content.text, !text.isEmpty {
+                if let html = content.html, !html.isEmpty {
+                    HTMLMessage(client: client, message: message, content: content, html: html,
+                                allowed: account?.allowImagesFrom?.contains {
+                                    $0.caseInsensitiveCompare(message.from.email) == .orderedSame
+                                } == true, expired: expired)
+                } else if let text = content.text, !text.isEmpty {
                     MessageText(text: text)
                 } else {
                     Text(message.preview).textSelection(.enabled)
                     Text("Only a preview is available for this message.").foregroundStyle(.secondary).font(.footnote)
                 }
                 ForEach(content.attachments) { file in
-                    Label(file.name, systemImage: "paperclip").foregroundStyle(.secondary)
+                    AttachmentButton(client: client, message: message.id, file: file, expired: expired)
                 }
             } else if failed {
                 Button("Reload Message", systemImage: "arrow.clockwise") { Task { await load() } }

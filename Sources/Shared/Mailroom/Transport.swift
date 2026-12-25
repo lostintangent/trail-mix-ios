@@ -1,9 +1,12 @@
 import Foundation
 
 public enum MailroomError: Error, Equatable, Sendable {
-    case authorizationDenied, readOnly
+    case authorizationDenied, readOnly, secureStorage
     case invalidCall, invalidOrigin, invalidResponse
-    case signInRequired, accessNotConfigured, sessionChanged, notDemo
+    case signInRequired, accessNotConfigured, sessionChanged
+    #if DEBUG
+    case notDemo
+    #endif
     case refused(String)
     case unavailable(retryAfter: Int?)
 
@@ -49,20 +52,35 @@ final class Transport: Sendable {
     }
 
     func answer<Result: Decodable>(_ request: URLRequest, access: AccessGrant? = nil) async throws -> Result {
+        let (data, http) = try await response(for: request, access: access)
+        return try Self.decode(data, from: http)
+    }
+
+    func bytes(at url: URL, access: AccessGrant?) async throws -> Data {
+        let (data, http) = try await response(for: URLRequest(url: url), access: access)
+        guard http.statusCode == 200 else { throw Self.failure(http) }
+        return data
+    }
+
+    func image(at url: URL, access: AccessGrant?) async throws -> MailImage {
+        let (data, http) = try await response(for: URLRequest(url: url), access: access)
+        guard http.statusCode == 200 else { throw Self.failure(http) }
+        return try MailImage(data: data, type: http.mimeType ?? "")
+    }
+
+    private func response(for request: URLRequest, access: AccessGrant?) async throws -> (Data, HTTPURLResponse) {
         guard let access else { return try await perform(request) }
         var authorized = request
         let token = try await access.token()
         authorized.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        do {
-            return try await perform(authorized)
-        } catch MailroomError.signInRequired {
-            let renewed = try await access.token(rejected: token)
-            authorized.setValue("Bearer " + renewed, forHTTPHeaderField: "Authorization")
-            return try await perform(authorized)
-        }
+        let result = try await perform(authorized)
+        guard result.1.statusCode == 401, Self.failure(result.1) == .signInRequired else { return result }
+        let renewed = try await access.token(rejected: token)
+        authorized.setValue("Bearer " + renewed, forHTTPHeaderField: "Authorization")
+        return try await perform(authorized)
     }
 
-    private func perform<Result: Decodable>(_ request: URLRequest) async throws -> Result {
+    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         let data: Data
         let response: URLResponse
@@ -75,7 +93,7 @@ final class Transport: Sendable {
             throw MailroomError.unavailable(retryAfter: nil)
         }
         guard let http = response as? HTTPURLResponse else { throw MailroomError.invalidResponse }
-        return try Self.decode(data, from: http)
+        return (data, http)
     }
 
     static func decode<Result: Decodable>(_ data: Data, from response: HTTPURLResponse) throws -> Result {
@@ -83,21 +101,23 @@ final class Transport: Sendable {
         case 200:
             do { return try JSONDecoder.mailroom().decode(Result.self, from: data) }
             catch { throw MailroomError.invalidResponse }
-        case 400:
-            throw MailroomError.invalidCall
-        case 401:
-            let challenge = response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
-            let scheme = challenge.split(separator: " ").first?.lowercased()
-            throw scheme == "bearer" ? MailroomError.signInRequired : .accessNotConfigured
-        case 403:
-            throw MailroomError.invalidOrigin
         case 409:
             throw MailroomError.refused(String(decoding: data, as: UTF8.self))
-        case 429, 500...599:
-            let seconds = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
-            throw MailroomError.unavailable(retryAfter: seconds)
         default:
-            throw MailroomError.invalidResponse
+            throw failure(response)
+        }
+    }
+
+    private static func failure(_ response: HTTPURLResponse) -> MailroomError {
+        switch response.statusCode {
+        case 400: return .invalidCall
+        case 401:
+            let challenge = response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
+            return challenge.split(separator: " ").first?.lowercased() == "bearer" ? .signInRequired : .accessNotConfigured
+        case 403: return .invalidOrigin
+        case 429, 500...599:
+            return .unavailable(retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
+        default: return .invalidResponse
         }
     }
 }

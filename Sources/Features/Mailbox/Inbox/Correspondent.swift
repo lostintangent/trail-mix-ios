@@ -18,18 +18,11 @@ extension Account {
 struct Correspondent: View {
     let address: Address
     var stamp: Account?
-    var samplePictures = true
+    let client: MailroomClient
+    let avatar: String?
+    @Environment(AvatarStore.self) private var store
+    @State private var portrait: UIImage?
     @ScaledMetric private var diameter = 44
-
-    private var portrait: String? {
-        switch address.email {
-        case "ada@example.com": "Ada"
-        case "sofia@example.com": "Sofia"
-        case "billing@fieldnote.example.com": "Fieldnote"
-        case let email where email.hasSuffix("@kernelweekly.example.com"): "Kernel"
-        default: nil
-        }
-    }
 
     private var initials: String {
         let names = address.displayName.split(separator: " ")
@@ -39,8 +32,8 @@ struct Correspondent: View {
 
     var body: some View {
         Group {
-            if samplePictures, let portrait {
-                Image(portrait, bundle: .module)
+            if let portrait {
+                Image(uiImage: portrait)
                     .resizable()
                     .scaledToFill()
                     .background(.quaternary)
@@ -65,6 +58,12 @@ struct Correspondent: View {
             }
         }
         .accessibilityHidden(true)
+        .task(id: avatar) {
+            portrait = nil
+            guard let avatar else { return }
+            let picture = await store.picture(for: avatar, client: client)
+            if !Task.isCancelled { portrait = picture }
+        }
     }
 }
 

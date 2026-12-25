@@ -8,16 +8,15 @@ struct ConversationRow: View {
     let unread: Bool
     let flagged: Bool
     let showStamp: Bool
-    var dateOffset: TimeInterval = 0
+    let client: MailroomClient
     var hasDraft = false
-    var samplePictures = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let contact = row.correspondent(for: account)
         HStack(alignment: .top, spacing: 12) {
             if let contact, !typeSize.isAccessibilitySize {
-                Correspondent(address: contact, stamp: showStamp ? account : nil, samplePictures: samplePictures)
+                Correspondent(address: contact, stamp: showStamp ? account : nil, client: client, avatar: row.avatar)
                     .padding(.top, 2)
                     .overlay(alignment: .leading) {
                         if unread {
@@ -40,7 +39,7 @@ struct ConversationRow: View {
                     if row.hasAttachments {
                         Image(systemName: "paperclip").foregroundStyle(.secondary).font(.caption)
                     }
-                    MailDate(date: row.date.addingTimeInterval(dateOffset))
+                    MailDate(date: row.date)
                 }
                 HStack(spacing: 5) {
                     if hasDraft {
