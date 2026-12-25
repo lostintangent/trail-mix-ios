@@ -25,7 +25,7 @@ struct SampleMailbox: Decodable {
 @Observable
 final class Mailbox {
     enum Folder: String, CaseIterable, Identifiable {
-        case inbox = "Inbox", flagged = "Flagged", archive = "Archive"
+        case inbox = "Inbox", flagged = "Flagged", archive = "Archive", trash = "Trash"
         var id: Self { self }
 
         var symbol: String {
@@ -33,6 +33,7 @@ final class Mailbox {
             case .inbox: "tray"
             case .flagged: "flag"
             case .archive: "archivebox"
+            case .trash: "trash"
             }
         }
     }
@@ -47,6 +48,16 @@ final class Mailbox {
     var unread: Set<String>
     var flagged: Set<String>
     var archived: Set<String> = []
+    private(set) var trashed: Set<String> = []
+
+    /// A stale selection must never act on mail outside the current search or account.
+    func moveToTrash(_ ids: Set<String>) {
+        trashed.formUnion(ids.intersection(visible.map(\.id)))
+    }
+
+    func restore(_ ids: Set<String>) {
+        trashed.subtract(ids)
+    }
 
     init(sample: SampleMailbox, now: Date = .now) {
         accounts = sample.accounts
@@ -65,6 +76,7 @@ final class Mailbox {
         return threads.filter { thread in
             let row = thread.summary
             if let accountID, row.account != accountID { return false }
+            guard trashed.contains(row.id) == (folder == .trash) else { return false }
             if onlyUnread && !unread.contains(row.id) { return false }
             switch folder {
             case .inbox where archived.contains(row.id): return false

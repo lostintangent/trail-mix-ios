@@ -11,6 +11,47 @@ final class MailboxUITests: XCTestCase {
         return app
     }
 
+    func testEditTrashesAndRestoresOnlyCheckedConversations() {
+        let app = launch()
+        let edit = app.buttons["Edit"].firstMatch
+        let plan = app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch
+        let quarter = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        let invoice = app.descendants(matching: .any)["conversation.Invoice for October"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        edit.tap()
+        let trash = app.buttons["Trash"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 4))
+        XCTAssertFalse(trash.isEnabled)
+        plan.tap()
+        quarter.tap()
+        XCTAssertTrue(trash.isEnabled)
+        capture("Edit")
+        trash.tap()
+        let confirm = app.buttons["Trash 2 Conversations"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        confirm.tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(quarter.exists)
+        XCTAssertTrue(invoice.exists)
+        app.buttons["Mailboxes"].firstMatch.tap()
+        app.buttons["Trash"].firstMatch.tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 4))
+        XCTAssertTrue(quarter.exists)
+        XCTAssertFalse(invoice.exists)
+        edit.tap()
+        app.buttons["Select All"].firstMatch.tap()
+        let restore = app.buttons["Restore"].firstMatch
+        XCTAssertTrue(restore.isEnabled)
+        capture("Restore")
+        restore.tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
+        app.buttons["Mailboxes"].firstMatch.tap()
+        app.buttons["Inbox"].firstMatch.tap()
+        XCTAssertTrue(quarter.waitForExistence(timeout: 4))
+        plan.tap()
+        XCTAssertTrue(app.buttons["Reply"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testSearchOpensTheMatchingAttachment() {
         let app = launch()
         let search = app.searchFields.firstMatch

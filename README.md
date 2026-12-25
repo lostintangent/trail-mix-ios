@@ -2,7 +2,7 @@
 
 A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-mix), the mail client you host yourself. Built in SwiftUI for iOS 27.2 and later, including iPhone Duo.
 
-This development build uses two sample accounts from Trail Mix’s demo provider. Search both inboxes, open a thread, preview a photo or PDF, and start a reply. Drafts stay on this iPhone, even if the app closes while you type. Other sample changes, including flags and archive, reset on launch.
+This development build uses two sample accounts from Trail Mix’s demo provider. Search both inboxes, open a thread, preview a photo or PDF, and start a reply. Tap Edit to select multiple conversations and move them to Trash. In Trash, use Edit to restore them to their previous mailboxes. Drafts stay on this iPhone, even if the app closes while you type. Other sample changes, including flags, archive and trash, reset on launch.
 
 Personal sign-in and sending are still to come. The sample makes no network requests.
 

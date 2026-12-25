@@ -34,3 +34,31 @@ import Testing
     mailbox.folder = .archive
     #expect(mailbox.visible.map(\.id) == [plan.id])
 }
+
+@Test func trashOnlyMovesVisibleSelectionsAndRestoresTheirPreviousFolders() throws {
+    let mailbox = Mailbox(sample: try .load())
+    let first = try #require(mailbox.visible.first)
+    let other = try #require(mailbox.visible.first { $0.summary.account != first.summary.account })
+    let ids = Set([first.id, other.id])
+    mailbox.flagged = ids
+    mailbox.accountID = first.summary.account
+    mailbox.moveToTrash(ids)
+    #expect(mailbox.trashed == [first.id])
+    mailbox.accountID = nil
+    mailbox.archived.insert(other.id)
+    mailbox.folder = .flagged
+    #expect(mailbox.visible.map(\.id) == [other.id])
+    mailbox.moveToTrash(ids)
+    #expect(mailbox.visible.isEmpty)
+    mailbox.folder = .archive
+    #expect(mailbox.visible.isEmpty)
+    mailbox.folder = .trash
+    #expect(Set(mailbox.visible.map(\.id)) == ids)
+    mailbox.restore(ids)
+    #expect(mailbox.visible.isEmpty)
+    mailbox.folder = .archive
+    #expect(mailbox.visible.map(\.id) == [other.id])
+    mailbox.folder = .inbox
+    #expect(mailbox.visible.contains { $0.id == first.id })
+    #expect(mailbox.flagged == ids)
+}

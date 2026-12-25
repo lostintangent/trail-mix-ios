@@ -90,10 +90,17 @@ struct Reader: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 FlagButton(mailbox: mailbox, id: thread.id)
                     .tint(mailbox.flagged.contains(thread.id) ? .yellow : .primary)
-                let archived = mailbox.archived.contains(thread.id)
-                Button(archived ? "Inbox" : "Archive", systemImage: archived ? "tray" : "archivebox") {
-                    mailbox.archived.toggle(thread.id)
-                    close()
+                if mailbox.trashed.contains(thread.id) {
+                    Button("Restore", systemImage: "arrow.uturn.backward") {
+                        mailbox.restore([thread.id])
+                        close()
+                    }
+                } else {
+                    let archived = mailbox.archived.contains(thread.id)
+                    Button(archived ? "Inbox" : "Archive", systemImage: archived ? "tray" : "archivebox") {
+                        mailbox.archived.toggle(thread.id)
+                        close()
+                    }
                 }
             }
         }
