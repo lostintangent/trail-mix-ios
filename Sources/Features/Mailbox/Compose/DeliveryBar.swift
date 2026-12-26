@@ -37,6 +37,29 @@ struct DeliveryBar: View {
     var body: some View {
         let work = try? draft.operation()
         let waiting = delivery.status == .waiting
+        ZStack {
+            if case .discard = work, delivery.status == .working {
+                Color.clear.frame(width: 0, height: 0)
+            } else {
+                bar(work, waiting: waiting)
+            }
+        }
+        .onChange(of: mailbox.outboxRevision) {
+            if case .watch = work { retry += 1 }
+            else if waiting { retry += 1 }
+        }
+        .onChange(of: phase) {
+            if phase == .active && waiting { retry += 1 }
+        }
+        .task(id: Run(operation: draft.handoff, retry: retry)) {
+            let background: BackgroundTime?
+            if case .watch = work { background = nil } else { background = BackgroundTime() }
+            defer { background?.end() }
+            await delivery.follow(draft, in: mailbox, reopen: reopen)
+        }
+    }
+
+    private func bar(_ work: Handoff?, waiting: Bool) -> some View {
         HStack(spacing: 12) {
             if work?.press != nil {
                 AirmailStripe().frame(width: 6, height: 40)
@@ -74,6 +97,9 @@ struct DeliveryBar: View {
                         }
                     }
                 }
+            } else if case .discard = work {
+                ProgressView()
+                Text("Waiting to delete draft…")
             } else {
                 ProgressView()
                 Text(waiting ? "Waiting to save…" : "Saving Draft…")
@@ -86,19 +112,6 @@ struct DeliveryBar: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .onChange(of: mailbox.outboxRevision) {
-            if case .watch = work { retry += 1 }
-            else if waiting { retry += 1 }
-        }
-        .onChange(of: phase) {
-            if phase == .active && waiting { retry += 1 }
-        }
-        .task(id: Run(operation: draft.handoff, retry: retry)) {
-            let background: BackgroundTime?
-            if case .watch = work { background = nil } else { background = BackgroundTime() }
-            defer { background?.end() }
-            await delivery.follow(draft, in: mailbox, reopen: reopen)
-        }
     }
 
     private func undo(_ press: SendPress) {

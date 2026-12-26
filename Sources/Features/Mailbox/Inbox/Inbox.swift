@@ -12,7 +12,7 @@ struct Inbox: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scene
     @State private var avatars = AvatarStore()
-    @State private var selected: String?
+    private var selected: String? { mailbox.store.selected?.id }
     @State private var column: NavigationSplitViewColumn = .sidebar
     @State private var originalScope: MailScope?
     @State private var editMode = EditMode.inactive
@@ -37,7 +37,7 @@ struct Inbox: View {
             if editMode.isEditing {
                 checked = values
             } else if let id = values.first(where: { $0 != selected }) ?? values.first {
-                selected = id
+                mailbox.openConversation(id)
                 column = .detail
             }
         }
@@ -59,9 +59,9 @@ struct Inbox: View {
             }
             .listStyle(.plain)
             .accessibilityIdentifier("conversationList")
-            .safeAreaInset(edge: .bottom) {
+            .overlay(alignment: .bottom) {
                 if let change = mailbox.undoableTrash {
-                    Button("Undo", systemImage: "arrow.uturn.backward") {
+                    Button("Undo Delete", systemImage: "arrow.uturn.backward") {
                         withAnimation(.snappy) { mailbox.undoTrash(change) }
                     }
                     .accessibilityHint("Move the deleted mail back to its original folder")
@@ -70,7 +70,7 @@ struct Inbox: View {
                     .buttonStyle(.glass)
                     .controlSize(.large)
                     .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.scale(scale: 0.01, anchor: .bottom))
                 }
             }
             .animation(.snappy, value: mailbox.undoableTrash?.id)
@@ -89,7 +89,10 @@ struct Inbox: View {
             .onChange(of: editMode) { checked.removeAll() }
             .onChange(of: mailbox.items.map(\.id)) { _, ids in checked.formIntersection(ids) }
             .navigationDestination(isPresented: $showingDrafts) {
-                DraftList(drafts: drafts) { composer = $0 }
+                DraftList(drafts: drafts, open: { composer = $0 }) { draft in
+                    do { try draft.discard() }
+                    catch { mailbox.failure = "Couldn’t delete the draft. Try again." }
+                }
             }
         } detail: {
             if connected, let selected, !mailbox.expired {
@@ -116,7 +119,7 @@ struct Inbox: View {
             }
         }
         .onChange(of: column) {
-            if width == .compact && column == .sidebar { selected = nil }
+            if width == .compact && column == .sidebar { mailbox.store.selected = nil }
         }
         .task(id: connected ? mailbox.scope : nil) {
             guard connected else { return }
@@ -142,7 +145,7 @@ struct Inbox: View {
     }
 
     private func closeReader() {
-        selected = nil
+        mailbox.store.selected = nil
         column = .sidebar
     }
 

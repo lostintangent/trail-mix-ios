@@ -115,21 +115,12 @@ struct Composer: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
-                        if draft.modelContext == nil { dismiss() } else { confirming = true }
+                        if draft.hasBody { confirming = true } else { discard() }
                     }
                     .confirmationDialog("Keep this draft?", isPresented: $confirming) {
                         Button("Save Draft") { submit(sending: false) }
                             .accessibilityIdentifier("saveDraft")
-                        Button(draft.reference == nil ? "Delete Draft" : "Remove from iPhone", role: .destructive) {
-                            context.delete(draft)
-                            do {
-                                try context.save()
-                                dismiss()
-                            } catch {
-                                context.rollback()
-                                failed = true
-                            }
-                        }
+                        Button("Delete Draft", role: .destructive, action: discard)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -282,6 +273,15 @@ struct Composer: View {
         }
     }
 
+    private func discard() {
+        do {
+            try draft.discard()
+            dismiss()
+        } catch {
+            issue = "Couldn’t delete the draft. Try again."
+        }
+    }
+
     private func submit(sending: Bool) {
         guard !connecting, draft.handoff == nil else { return }
         let pressedAt = Date.now
@@ -351,6 +351,7 @@ struct Composer: View {
 struct DraftList: View {
     let drafts: [Draft]
     let open: (Draft) -> Void
+    let discard: (Draft) -> Void
 
     var body: some View {
         List(drafts) { draft in
@@ -368,12 +369,18 @@ struct DraftList: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .swipeActions { deleteButton(draft).labelStyle(.iconOnly) }
+            .contextMenu { deleteButton(draft) }
         }
         .listStyle(.plain)
         .navigationTitle("Drafts")
         .overlay {
             if drafts.isEmpty { ContentUnavailableView("No Drafts", systemImage: "doc") }
         }
+    }
+
+    private func deleteButton(_ draft: Draft) -> some View {
+        Button("Delete Draft", systemImage: "trash", role: .destructive) { discard(draft) }
     }
 }
 #endif

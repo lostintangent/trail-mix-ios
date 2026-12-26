@@ -123,6 +123,11 @@ public struct MailroomClient: Sendable {
         try await query("body", message)
     }
 
+    public func allowImages(from sender: String, in account: String) async throws {
+        // The only successful response to this command is JSON null.
+        let _: Never? = try await command("allowImages", account, sender.lowercased())
+    }
+
     /// Only the Mailroom can verify and post to a list's one-click address.
     public func unsubscribe(_ message: MessageRef) async throws {
         struct Answer: Decodable {

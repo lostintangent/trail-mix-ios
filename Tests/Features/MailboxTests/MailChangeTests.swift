@@ -5,6 +5,53 @@ import Testing
 
 #if DEBUG
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func openingReadsOnceEvenIfTheUnreadFilterHidesTheSelection() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let origin = try #require(URL(string: "http://localhost:\(port)"))
+    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let cache = try InboxCache(at: folder.appending(path: "Inbox.store"))
+    let mailbox = Mailbox(client: client, cache: cache)
+    await mailbox.refresh()
+    let item = try #require(mailbox.items.first {
+        if case .conversation(let row) = $0 { return row.title == "Q4 planning" }
+        return false
+    })
+    if !item.isUnread {
+        mailbox.perform(.mark(.seen(false)), on: [item])
+        await mailbox.store.pending.last?.work?.value
+    }
+    mailbox.scope.unread = true
+    #expect(mailbox.items.contains { $0.id == item.id })
+    mailbox.openConversation(item.id)
+    // Assert before giving the query or the write any opportunity to run.
+    #expect(!mailbox.items.contains { $0.id == item.id })
+    #expect(mailbox.store.readerItem?.id == item.id)
+    #expect(mailbox.store.readerItem?.isUnread == false)
+    mailbox.openConversation(item.id)
+    #expect(mailbox.store.pending.count == 1)
+    let work = try #require(mailbox.store.pending.first?.work)
+    mailbox.scope = MailScope(folder: .sent)
+    await work.value
+    #expect(mailbox.failure == nil)
+    let saved = try #require(cache.page(origin: origin, member: client.cache))
+    #expect(saved.rows.first { $0.id == item.id }?.isUnread == false)
+    mailbox.scope = MailScope()
+    #expect(mailbox.items.first { $0.id == item.id }?.isUnread == false)
+    mailbox.store.selected = nil
+    mailbox.openConversation(item.id)
+    #expect(mailbox.store.pending.isEmpty)
+    mailbox.perform(.mark(.seen(false)), on: [item])
+    await mailbox.store.pending.last?.work?.value
+    await mailbox.refresh()
+    mailbox.openConversation(item.id)
+    #expect(mailbox.store.pending.isEmpty)
+    #expect(mailbox.store.readerItem?.isUnread == true)
+}
+
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func immediateUndoAndRapidFlagChangesSurviveAnOverlappingRefresh() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
     let origin = try #require(URL(string: "http://localhost:\(port)"))
@@ -32,13 +79,13 @@ func immediateUndoAndRapidFlagChangesSurviveAnOverlappingRefresh() async throws 
     #expect(current()?.flagged == !original)
     mailbox.perform(.mark(.flagged(original)), on: [item])
     #expect(current()?.flagged == original)
-    let work = try #require(mailbox.changes.last?.work)
+    let work = try #require(mailbox.store.pending.last?.work)
     await mailbox.refresh()
     #expect(current()?.flagged == original)
     await work.value
     await mailbox.refresh()
     #expect(current()?.flagged == original)
-    #expect(mailbox.changes.isEmpty)
+    #expect(mailbox.store.pending.isEmpty)
     #expect(mailbox.failure == nil)
 }
 
@@ -66,22 +113,24 @@ func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage()
     // No awaits after the first page. Navigation must work before any response can arrive.
     for action in [MailAction.archive, .trash] {
         let change = MailChange(action, scope: MailScope(), rows: [item])
-        mailbox.changes = [change]
+        mailbox.store.begin(change)
         mailbox.scope = MailScope(folder: .archive)
         #expect(mailbox.items.isEmpty)
         mailbox.scope = MailScope()
         #expect(mailbox.loadState == .ready)
         #expect(mailbox.items.map(\.id) == Array(ids.dropFirst()))
-        mailbox.changes = [] // a refusal removes only the pending change
+        mailbox.store.reject(change) // a refusal removes only the pending change
         #expect(mailbox.items.map(\.id) == ids)
     }
     let trash = MailChange(.trash, scope: MailScope(), rows: [item])
     mailbox.scope = MailScope(folder: .sent)
+    mailbox.store.begin(trash)
     mailbox.settle(trash)
     mailbox.scope = MailScope()
     #expect(mailbox.items.map(\.id) == Array(ids.dropFirst()))
     #expect(cache.page(origin: origin, member: client.cache)?.rows.map(\.id) == Array(ids.dropFirst()))
     trash.undoRequested = true
+    mailbox.store.begin(trash)
     mailbox.settle(trash)
     mailbox.scope = MailScope(search: "search")
     mailbox.scope = MailScope()

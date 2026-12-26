@@ -5,13 +5,14 @@ import SwiftData
 /// Keep the actual request with its draft, including the original time of the tap.
 nonisolated enum Handoff: Codable, Sendable {
     case save(DraftSave)
+    case discard
     case send(SendPress)
     case watch(SendPress, MessageRef)
     case undo(SendPress)
 
     var press: SendPress? {
         switch self {
-        case .save: nil
+        case .save, .discard: nil
         case .send(let press), .watch(let press, _), .undo(let press): press
         }
     }
@@ -19,6 +20,27 @@ nonisolated enum Handoff: Codable, Sendable {
 
 extension Draft {
     enum Problem: Error { case recipient, copies, sender, inProgress }
+
+    var hasBody: Bool { !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// A saved draft leaves the list now, but retain its text and exact reference until
+    /// the Mailroom accepts the move. Never resolve a deletion through the parent thread.
+    func discard() throws {
+        guard handoff == nil else { throw Problem.inProgress }
+        if let reference {
+            guard reference.account == account else { throw Problem.sender }
+            try record(.discard, reference: reference)
+        } else if modelContext != nil {
+            try removeFromDevice()
+        }
+    }
+
+    func removeFromDevice() throws {
+        guard let modelContext else { throw MailroomError.secureStorage }
+        modelContext.delete(self)
+        do { try modelContext.save() }
+        catch { modelContext.rollback(); throw MailroomError.secureStorage }
+    }
 
     func input(forSending: Bool) throws -> DraftInput {
         guard handoff == nil else { throw Problem.inProgress }

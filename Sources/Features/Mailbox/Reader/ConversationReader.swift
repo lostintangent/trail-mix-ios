@@ -87,7 +87,7 @@ struct ConversationReader: View {
                     responses(to: newest).disabled(bodies[newest.id] == nil)
                 }
             }
-            if let row = mailbox.items.first(where: { $0.id == id }), case .conversation(let summary) = row {
+            if let row = mailbox.store.readerItem, row.id == id, case .conversation(let summary) = row {
                 ToolbarItemGroup(placement: .primaryAction) {
                     let flag = MailAction.mark(.flagged(!summary.flagged))
                     Button(flag.label.title, systemImage: summary.flagged ? "flag.fill" : "flag") {
@@ -132,7 +132,7 @@ struct ConversationReader: View {
 
     private func load() async {
         do {
-            let result = try await client.conversation(id)
+            let result = try await mailbox.conversation(id)
             try Task.checkCancellation()
             // Saving a reply adds a copy to the conversation. It belongs in the composer.
             messages = result.reversed().filter { !$0.flags.draft }
@@ -218,9 +218,9 @@ private struct MessageContent: View {
                 }
                 if let html = content.html, !html.isEmpty {
                     let account = mailbox.accounts.first { $0.id == message.account }
-                    HTMLMessage(client: mailbox.client, message: message, content: content, html: html,
+                    HTMLMessage(mailbox: mailbox, message: message, content: content, html: html,
                                 allowed: listed(in: account?.allowImagesFrom),
-                                lightPaper: listed(in: account?.lightPaperFrom), expired: mailbox.expire)
+                                lightPaper: listed(in: account?.lightPaperFrom))
                 } else if let text = content.text, !text.isEmpty {
                     MessageText(text: text)
                 } else {

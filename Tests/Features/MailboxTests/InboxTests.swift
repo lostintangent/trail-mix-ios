@@ -3,6 +3,19 @@ import Mailroom
 import Testing
 @testable import Mailbox
 
+private extension MailStore {
+    mutating func finish(_ change: MailChange, now: ContinuousClock.Instant = .now) {
+        begin(change)
+        accept(change, now: now)
+    }
+}
+
+private extension MailChange {
+    func applying(to page: [InboxItem], in scope: MailScope) -> [InboxItem] {
+        MailEdit.project([MailEdit(self)], over: page, in: scope)
+    }
+}
+
 /// Test data only. The app uses the same Mailroom queries for every connection.
 struct SampleMailbox: Decodable {
     struct Thread: Decodable {
@@ -92,19 +105,19 @@ struct SampleMailbox: Decodable {
 @Test func unreadIsImmediateAndReversibleWhileTheServerChecksTheFolder() throws {
     let threads = try SampleMailbox.load().threads
     let all = threads.map { InboxItem.conversation($0.summary) }
-    var rows = MailRows()
-    rows.visible = all
+    var rows = MailStore()
+    rows.receive(all, in: MailScope(), next: nil)
     let unread = MailScope(unread: true)
-    rows.switchView(from: MailScope(), to: unread)
+    rows.switchView(to: unread)
     #expect(rows.visible.map(\.id) == threads.map(\.summary).filter { $0.unread > 0 }.map(\.id))
-    rows.visible = []
-    rows.switchView(from: unread, to: MailScope())
+    rows.receive([], in: unread, next: nil)
+    rows.switchView(to: MailScope())
     #expect(rows.visible.map(\.id) == all.map(\.id))
-    rows.switchView(from: MailScope(), to: unread)
-    rows.switchView(from: unread, to: MailScope(folder: .sent))
+    rows.switchView(to: unread)
+    rows.switchView(to: MailScope(folder: .sent))
     #expect(rows.visible.isEmpty)
-    rows.switchView(from: MailScope(folder: .sent), to: MailScope())
-    #expect(rows.visible.isEmpty)
+    rows.switchView(to: MailScope())
+    #expect(rows.visible.map(\.id) == all.map(\.id))
 }
 
 @Test func theSavedInboxIsBoundToItsDeploymentAndMemberAndClearsOnSignOut() throws {
@@ -147,14 +160,14 @@ struct SampleMailbox: Decodable {
     let trash = MailChange(.trash, scope: scope, rows: [first])
     #expect(trash.applying(to: all.reversed(), in: scope).map(\.id) == all.reversed().filter { $0.id != first.id }.map(\.id))
     #expect(trash.applying(to: all, in: MailScope(folder: .trash)).map(\.id) == all.map(\.id))
-    var page = MailRows()
-    page.visible = all
-    page.switchView(from: scope, to: filtered)
-    page.settle(trash, in: filtered)
-    page.switchView(from: filtered, to: scope)
+    var page = MailStore()
+    page.receive(all, in: scope, next: nil)
+    page.switchView(to: filtered)
+    page.finish(trash)
+    page.switchView(to: scope)
     #expect(!page.visible.contains { $0.id == first.id })
     trash.undoRequested = true
-    page.settle(trash, in: scope)
+    page.finish(trash)
     #expect(Set(page.visible.map(\.id)) == Set(all.map(\.id)))
     #expect(trash.applying(to: all, in: scope).count == all.count)
     #expect(trash.applying(to: [], in: MailScope(account: "another")).isEmpty)
@@ -176,16 +189,57 @@ struct SampleMailbox: Decodable {
     #expect(archive.applying(to: flagged, in: MailScope()).isEmpty)
 }
 
+@Test func aReadSurvivesStalePagesWithoutMaskingFlagsOrNewMail() throws {
+    var summary = try #require(SampleMailbox.load().threads.first).summary
+    summary.unread = 1
+    summary.flagged = false
+    let item = InboxItem.conversation(summary)
+    let inbox = MailScope()
+    let unread = MailScope(unread: true)
+    let now = ContinuousClock.now
+    var rows = MailStore()
+    rows.receive([item], in: MailScope(), next: nil)
+    rows.switchView(to: unread)
+    let read = MailChange(.mark(.seen(true)), scope: unread, rows: [item])
+    rows.finish(read, now: now)
+    rows.finish(MailChange(.mark(.flagged(true)), scope: unread, rows: [item]), now: now)
+    rows.receive([item], in: unread, next: nil, now: now)
+    #expect(rows.visible.isEmpty)
+    rows.switchView(to: inbox)
+    #expect(rows.visible.first?.isUnread == false)
+    #expect(rows.visible.first?.isFlagged == true)
+    rows.receive([item], in: inbox, next: nil, now: now)
+    #expect(rows.visible.first?.isUnread == false)
+    #expect(rows.visible.first?.isFlagged == true)
+    summary.unread = 0
+    rows.receive([.conversation(summary)], in: inbox, next: nil, now: now)
+    rows.receive([item], in: inbox, next: nil, now: now)
+    #expect(rows.visible.first?.isUnread == true)
+    #expect(rows.visible.first?.isFlagged == true)
+
+    rows.finish(read, now: now)
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    var reply = try #require(JSONSerialization.jsonObject(with: encoder.encode(item)) as? [String: Any])
+    reply["date"] = item.date.addingTimeInterval(60).ISO8601Format()
+    let newer = try JSONDecoder.mailroom().decode(InboxItem.self, from: JSONSerialization.data(withJSONObject: reply))
+    rows.receive([newer], in: inbox, next: nil, now: now)
+    #expect(rows.visible.first?.isUnread == true)
+    rows.finish(read, now: now)
+    rows.receive([item], in: inbox, next: nil, now: now + .seconds(10))
+    #expect(rows.visible.first?.isUnread == true)
+}
+
 @Test func unflagSurvivesStaleSnapshotsUntilTheLastRowIsGone() throws {
     var summary = try #require(SampleMailbox.load().threads.first).summary
     summary.flagged = true
     let item = InboxItem.conversation(summary)
     let view = MailScope(folder: .flagged)
     let now = ContinuousClock.now
-    var rows = MailRows()
-    rows.visible = [item]
+    var rows = MailStore()
+    rows.receive([item], in: view, next: nil)
     let change = MailChange(.mark(.flagged(false)), scope: view, rows: [item])
-    rows.settle(change, in: view, now: now)
+    rows.finish(change, now: now)
     #expect(rows.visible.isEmpty)
     rows.receive([item], in: view, next: nil, now: now + .seconds(1))
     #expect(rows.visible.isEmpty)
@@ -206,12 +260,12 @@ struct SampleMailbox: Decodable {
     let view = MailScope(folder: .flagged)
     let inbox = MailScope()
     let now = ContinuousClock.now
-    var rows = MailRows()
-    rows.settle(MailChange(.mark(.flagged(false)), scope: view, rows: [item]), in: inbox, now: now)
+    var rows = MailStore()
+    rows.finish(MailChange(.mark(.flagged(false)), scope: view, rows: [item]), now: now)
     rows.receive([item], in: inbox, next: nil, now: now)
     #expect(rows.visible.first?.isFlagged == false)
     let unflagged = rows.visible
-    rows.settle(MailChange(.mark(.flagged(true)), scope: inbox, rows: unflagged), in: inbox, now: now)
+    rows.finish(MailChange(.mark(.flagged(true)), scope: inbox, rows: unflagged), now: now)
     rows.receive(unflagged, in: inbox, next: nil, now: now + .seconds(1))
     #expect(rows.visible.first?.isFlagged == true)
     rows.receive(unflagged, in: inbox, next: nil, now: now + .seconds(10))
@@ -231,4 +285,91 @@ struct SampleMailbox: Decodable {
         #expect(action.targets(in: [first, last, draft], scope: MailScope(), folders: []) == [last.id])
         #expect(action.targets(in: [last, first, draft], scope: MailScope(), folders: []) == [first.id])
     }
+}
+
+@Test func outOfOrderDeletesCannotResurrectEachOtherOrClobberAnUndo() throws {
+    let all = try SampleMailbox.load().threads.map { InboxItem.conversation($0.summary) }
+    try #require(all.count >= 3)
+    let view = MailScope()
+    let now = ContinuousClock.now
+    let deletes = all.prefix(3).map { MailChange(.trash, scope: view, rows: [$0]) }
+    var store = MailStore(inbox: all)
+    for change in deletes {
+        store.begin(change)
+        store.begin(change)
+    }
+    #expect(store.pending.count == 3)
+    #expect(store.visible.map(\.id) == all.dropFirst(3).map(\.id))
+    #expect(store.snapshot.map(\.id) == all.map(\.id))
+    store.accept(deletes[1], now: now)
+    store.accept(deletes[1], now: now)
+    #expect(store.pending.count == 2)
+    #expect(store.inbox?.map(\.id) == all.filter { $0.id != all[1].id }.map(\.id))
+    for _ in 0..<2 {
+        store.receive(all, in: view, next: 50, now: now)
+        #expect(store.visible.map(\.id) == all.dropFirst(3).map(\.id))
+    }
+    store.reject(deletes[0])
+    store.reject(deletes[0])
+    #expect(store.visible.map(\.id) == [all[0].id] + all.dropFirst(3).map(\.id))
+    store.accept(deletes[2], now: now)
+    store.receive([all[0]], in: view, next: 1, now: now)
+    store.receive(Array(all.dropFirst()), in: view, next: nil, appending: true, now: now)
+    #expect(store.visible.map(\.id) == [all[0].id] + all.dropFirst(3).map(\.id))
+
+    deletes[2].undoRequested = true
+    store.begin(deletes[2])
+    #expect(store.visible.contains { $0.id == all[2].id })
+    store.accept(deletes[2], now: now)
+    let stale = all.filter { $0.id != all[2].id }
+    for _ in 0..<2 {
+        store.receive(stale, in: view, next: nil, now: now)
+        #expect(store.visible.filter { $0.id == all[2].id }.count == 1)
+        #expect(!store.visible.contains { $0.id == all[1].id })
+    }
+    store.switchView(to: MailScope(folder: .trash))
+    store.receive([all[1]], in: MailScope(folder: .trash), next: nil, now: now)
+    #expect(store.visible.map(\.id) == [all[1].id])
+    store.switchView(to: view)
+    #expect(!store.visible.contains { $0.id == all[1].id })
+    let confirmed = all.filter { $0.id != all[1].id }
+    store.receive(confirmed, in: view, next: nil, now: now)
+    store.receive(all, in: view, next: nil, now: now)
+    #expect(store.visible.map(\.id) == all.map(\.id))
+}
+
+@Test func anotherGestureOrAnAppendedPageCannotExpireADeleteOverOldData() throws {
+    let all = try SampleMailbox.load().threads.map { InboxItem.conversation($0.summary) }
+    try #require(all.count >= 3)
+    let view = MailScope()
+    let now = ContinuousClock.now
+    var store = MailStore(inbox: [all[0], all[1]])
+    store.finish(MailChange(.trash, scope: view, rows: [all[0]]), now: now)
+    let later = now + .seconds(15)
+    store.finish(MailChange(.mark(.flagged(true)), scope: view, rows: [all[1]]), now: later)
+    #expect(store.visible.map(\.id) == [all[1].id])
+    store.receive([all[1], all[2]], in: view, next: nil, appending: true, now: later)
+    #expect(store.visible.map(\.id) == [all[1].id, all[2].id])
+    #expect(store.visible.first?.isFlagged == true)
+    store.receive(all, in: view, next: nil, now: later)
+    #expect(store.visible.map(\.id) == all.map(\.id))
+}
+
+@Test func projectionIsIdempotentAndTheLastChoiceWinsBeforeFiltering() throws {
+    var summary = try #require(SampleMailbox.load().threads.first).summary
+    summary.unread = 1
+    summary.flagged = true
+    let item = InboxItem.conversation(summary)
+    let view = MailScope(unread: true)
+    let edits = [MailAction.mark(.seen(true)), .mark(.flagged(false)), .mark(.seen(false))].map {
+        MailEdit(MailChange($0, scope: view, rows: [item]))
+    }
+    let once = MailEdit.project(edits, over: [item], in: view)
+    let twice = MailEdit.project(edits, over: once, in: view)
+    for result in [once, twice] {
+        #expect(result.count == 1)
+        #expect(result.first?.isUnread == true)
+        #expect(result.first?.isFlagged == false)
+    }
+    #expect(item.isUnread && item.isFlagged)
 }

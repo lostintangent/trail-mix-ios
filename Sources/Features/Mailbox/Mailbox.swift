@@ -71,76 +71,16 @@ struct MailScope: Equatable {
     }
 }
 
-/// The server filters by folder, and can find older unread mail beyond the loaded page.
-/// While it answers, use the rows already on screen. Keep the original order for switching back.
-struct MailRows {
-    var visible: [InboxItem] = []
-    private var unfiltered: [InboxItem]?
-
-    // setFlags can finish before the index catches up. Stop projecting each flag at the
-    // first confirming snapshot, or after ten seconds if that confirmation never arrives.
-    private var acceptedFlags: [String: (value: Bool, until: ContinuousClock.Instant)] = [:]
-
-    mutating func settle(_ change: MailChange, in scope: MailScope, now: ContinuousClock.Instant = .now) {
-        if let flag = change.action.flag {
-            for id in change.ids { acceptedFlags[id] = (flag, now + .seconds(10)) }
-        }
-        visible = change.applying(to: visible, in: scope)
-        if let unfiltered {
-            self.unfiltered = change.applying(to: unfiltered, in: scope.includingRead)
-        }
-    }
-
-    mutating func receive(_ items: [InboxItem], in scope: MailScope, next: Int?,
-                          appending: Bool = false, now: ContinuousClock.Instant = .now) {
-        acceptedFlags = acceptedFlags.filter { now < $0.value.until }
-        var seen = appending ? Set(visible.map(\.id)) : []
-        let page = items.compactMap { item -> InboxItem? in
-            guard seen.insert(item.id).inserted else { return nil }
-            guard let flag = acceptedFlags[item.id] else { return item }
-            if flag.value == item.isFlagged {
-                acceptedFlags[item.id] = nil
-                return item
-            }
-            return MailAction.mark(.flagged(flag.value)).applying(to: item, in: scope)
-        }
-        // Only the entire Flagged list can confirm an unflag by absence.
-        if !appending, next == nil, scope == MailScope(folder: .flagged) {
-            acceptedFlags = acceptedFlags.filter { id, flag in flag.value || seen.contains(id) }
-        }
-        if appending { visible += page } else { visible = page }
-    }
-
-    @discardableResult
-    mutating func switchView(from previous: MailScope, to current: MailScope, inbox: [InboxItem]? = nil) -> MailLoad {
-        if previous.includingRead != current.includingRead {
-            unfiltered = nil
-            guard current.includingRead == MailScope(), let inbox else {
-                visible = []
-                return .loading
-            }
-            visible = inbox
-        }
-        if current.unread {
-            unfiltered = visible
-            visible = visible.filter(\.isUnread)
-        } else {
-            visible = unfiltered ?? visible
-            unfiltered = nil
-        }
-        return .ready
-    }
-}
-
 @Observable
 final class Mailbox {
     let client: MailroomClient
     private let cache: InboxCache?
-    var scope = MailScope() {
-        didSet {
-            guard oldValue != scope else { return }
+    var scope: MailScope {
+        get { store.scope }
+        set {
+            guard store.scope != newValue else { return }
             generation += 1
-            loadState = rows.switchView(from: oldValue, to: scope, inbox: inbox)
+            loadState = store.switchView(to: newValue)
             next = nil
         }
     }
@@ -152,26 +92,19 @@ final class Mailbox {
         guard revision > 0 else { return nil }
         return folders.inboxUnread
     }
-    private var rows = MailRows()
-    // Keep only the unified first page. Pending gestures are applied once, by items.
-    @ObservationIgnored private var inbox: [InboxItem]?
-    var changes: [MailChange] = []
+    var store = MailStore()
     var recentTrash: [MailChange] = []
-    var items: [InboxItem] {
-        changes.reduce(rows.visible) { $1.applying(to: $0, in: scope) }
-    }
+    var items: [InboxItem] { store.visible }
 
     func settle(_ change: MailChange) {
         generation += 1
-        rows.settle(change, in: scope)
-        if change.scope.isInbox || change.action.flag != nil, let inbox {
-            saveInbox(change.applying(to: inbox, in: MailScope()))
-        }
+        store.accept(change)
+        saveInbox()
     }
 
-    private func saveInbox(_ items: [InboxItem]) {
-        let page = InboxPage(accounts: accounts, folders: folders, rows: Array(items.prefix(50)))
-        inbox = page.rows
+    private func saveInbox() {
+        guard let rows = store.inbox else { return }
+        let page = InboxPage(accounts: accounts, folders: folders, rows: rows)
         cache?.save(page, origin: client.origin, member: client.cache)
     }
 
@@ -193,8 +126,7 @@ final class Mailbox {
         if let page {
             accounts = page.accounts
             folders = page.folders
-            inbox = page.rows
-            rows.visible = page.rows
+            store = MailStore(inbox: page.rows)
         }
     }
 
@@ -211,12 +143,23 @@ final class Mailbox {
         await refresh()
     }
 
+    func allowImages(from message: Message) async {
+        guard !expired, accounts.contains(where: { $0.id == message.account }) else { return }
+        do {
+            try await client.allowImages(from: message.from.email, in: message.account)
+            await refresh()
+        } catch {
+            if isSessionFailure(error) { expire() }
+            else { failure = "Couldn’t save the image preference for this sender. Try again the next time you open the message." }
+        }
+    }
+
     func refresh() async {
         guard !expired else { return }
         generation += 1
         let request = generation
         let current = scope
-        let limit = rows.visible.count
+        let limit = store.snapshot.count
         do {
             try await client.verifyIdentity()
             async let accounts = client.accounts()
@@ -231,9 +174,9 @@ final class Mailbox {
             guard request == generation, current == scope, !Task.isCancelled else { return }
             self.accounts = listed
             self.folders = folders
-            self.rows.receive(rows, in: current, next: cursor)
+            store.receive(rows, in: current, next: cursor)
             next = cursor
-            if current == MailScope() { saveInbox(self.rows.visible) }
+            if current == MailScope() { saveInbox() }
             revision += 1
             loadState = .ready
         } catch {
@@ -248,7 +191,7 @@ final class Mailbox {
         do {
             let (more, cursor) = try await page(for: current, folders: folders, at: offset)
             guard generation == request, scope == current, next == offset, !Task.isCancelled else { return }
-            rows.receive(more, in: current, next: cursor, appending: true)
+            store.receive(more, in: current, next: cursor, appending: true)
             next = cursor
         } catch {
             if request == generation && !Task.isCancelled { handle(error) }
@@ -283,9 +226,7 @@ final class Mailbox {
 
     func expire() {
         generation += 1
-        rows = MailRows()
-        inbox = nil
-        changes.removeAll()
+        store = MailStore()
         recentTrash.removeAll()
         originals.removeAll()
         next = nil

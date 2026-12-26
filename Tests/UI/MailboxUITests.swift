@@ -65,22 +65,46 @@ final class MailboxUITests: XCTestCase {
         XCTAssertGreaterThan(initial, 0)
         reopen()
         let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
-        func mark(_ label: String) {
-            XCTAssertTrue(row.waitForExistence(timeout: 6))
-            row.press(forDuration: 0.8)
-            let action = app.buttons[label].firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 3))
-            action.tap()
-            pullToRefresh(app)
-        }
-        mark("Mark as Read")
-        XCTAssertEqual(try badge("After marking read"), initial - 1)
+        let filter = app.buttons["Filter Unread"].firstMatch
+        filter.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        capture("Before opening")
+        row.tap()
+        XCTAssertTrue(app.buttons["Reply"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.buttons["Archive"].firstMatch.exists)
+        capture("Opened from Unread")
+        goBack(app)
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
+        pullToRefresh(app)
+        XCTAssertFalse(row.exists)
+        capture("Remaining unread")
+        filter.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        capture("After opening")
+        XCTAssertEqual(try badge("After opening mail"), initial - 1)
         reopen()
-        mark("Mark as Unread")
+        markUnread(row, in: app)
+        XCTAssertEqual(try badge("After marking unread"), initial)
+        reopen()
         app.buttons["Mailboxes"].firstMatch.tap()
         app.buttons["Sign Out"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Sign In"].waitForExistence(timeout: 6))
         XCTAssertEqual(try badge("After signing out"), 0)
+    }
+
+    private func goBack(_ app: XCUIApplication) {
+        let back = app.buttons["BackButton"].firstMatch
+        if back.exists { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+    }
+
+    private func markUnread(_ row: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.press(forDuration: 0.8)
+        let action = app.buttons["Mark as Unread"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 3))
+        action.tap()
+        pullToRefresh(app)
     }
 
     private func pullToRefresh(_ app: XCUIApplication) {
@@ -105,8 +129,7 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Reply"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Archive"].firstMatch.exists)
         capture("Connected reader")
-        let back = app.buttons["BackButton"].firstMatch
-        if back.exists { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        goBack(app)
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let bundle = app.descendants(matching: .any)["bundle"].firstMatch
         XCTAssertTrue(bundle.waitForExistence(timeout: 4))
@@ -239,6 +262,8 @@ final class MailboxUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.buttons["Reply"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         capture("Reconnected")
+        goBack(app)
+        markUnread(row, in: app)
     }
 
     func testPullOnAnEmptyListKeepsTheFilter() async throws {
@@ -335,7 +360,8 @@ final class MailboxUITests: XCTestCase {
         capture("Long press")
         trash.tap()
         let undo = app.buttons["undoTrash"].firstMatch
-        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertTrue(undo.exists || undo.waitForExistence(timeout: 1))
+        XCTAssertEqual(undo.label, "Undo Delete")
         XCTAssertFalse(row.exists)
         XCTAssertTrue(edit.isEnabled)
         capture("Undo Trash")
@@ -364,11 +390,11 @@ final class MailboxUITests: XCTestCase {
         capture("Trash and Archive")
         row.tap()
         swipe(from: 0.80, to: 0.01)
-        XCTAssertTrue(row.waitForNonExistence(timeout: 6))
         let undo = app.buttons["undoTrash"].firstMatch
-        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        XCTAssertTrue(undo.exists || undo.waitForExistence(timeout: 1))
+        XCTAssertFalse(row.exists)
         XCTAssertTrue(app.buttons["Edit"].firstMatch.isEnabled)
-        XCTAssertTrue(undo.waitForNonExistence(timeout: 7))
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 4))
         for iteration in 1...2 {
             menu.tap()
             app.buttons["Trash"].firstMatch.tap()
@@ -391,6 +417,7 @@ final class MailboxUITests: XCTestCase {
                 XCTAssertFalse(row.exists)
             }
         }
+        markUnread(row, in: app)
     }
 
     func testForwardCarriesOriginalAndFiles() async throws {
@@ -439,7 +466,7 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(article.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.waitForNonExistence(timeout: 6))
         article.tap()
-        let load = app.buttons["Load Remote Images"].firstMatch
+        let load = app.buttons["Load Images"].firstMatch
         XCTAssertTrue(load.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.staticTexts["This week: what QUIC changed"].firstMatch.waitForExistence(timeout: 5))
         // The placeholder and SVG share the same alt text and size. Verify the
@@ -456,6 +483,11 @@ final class MailboxUITests: XCTestCase {
                                format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
             return rgba[0] < 128 && rgba[2] > rgba[0]
         }
+        func expectMasthead() async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !showsMasthead() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(200)) }
+            XCTAssertTrue(showsMasthead())
+        }
         XCTAssertFalse(showsMasthead())
         let trackerCount = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ trackers? blocked")).firstMatch
         XCTAssertFalse(trackerCount.exists)
@@ -464,14 +496,39 @@ final class MailboxUITests: XCTestCase {
         capture("Remote images blocked")
         load.tap()
         XCTAssertTrue(load.waitForNonExistence(timeout: 6))
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !showsMasthead() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(200)) }
-        XCTAssertTrue(showsMasthead())
+        try await expectMasthead()
         XCTAssertFalse(trackerCount.exists)
         capture("Newsletter")
         leave.tap()
         XCTAssertTrue(app.staticTexts["Unsubscribed"].firstMatch.waitForExistence(timeout: 6))
         capture("Unsubscribed")
+        // Loading once must not grant permission. Reopen, choose the sender, then start
+        // a new process and verify a different issue without sharing any reader state.
+        func reopen(_ title: String) {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+            if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
+            search.tap()
+            search.typeText("Kernel Weekly")
+            let row = app.descendants(matching: .any)["conversation.\(title)"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            row.tap()
+        }
+        reopen("Issue 212: what QUIC changed")
+        XCTAssertTrue(load.waitForExistence(timeout: 10))
+        app.buttons["Image Options"].firstMatch.tap()
+        let always = app.buttons["Always Load from This Sender"].firstMatch
+        XCTAssertTrue(always.waitForExistence(timeout: 4))
+        capture("Image options")
+        always.tap()
+        XCTAssertTrue(load.waitForNonExistence(timeout: 5))
+        try await expectMasthead()
+        reopen("Issue 211: the cost of a syscall")
+        XCTAssertTrue(app.webViews.staticTexts["This week: the cost of a syscall"].firstMatch.waitForExistence(timeout: 10))
+        try await expectMasthead()
+        XCTAssertFalse(load.exists)
+        capture("Remembered sender")
     }
 
     func testSearchOpensTheMatchingAttachment() async throws {
@@ -672,6 +729,68 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(to.waitForExistence(timeout: 5))
         pickPerson("priya", email: "priya@example.com", in: to, app: app)
         capture("Completed forward")
+    }
+
+    func testClosingAnEmptyBodyDiscardsWithoutAskingAndWrittenMailStillAsks() async throws {
+        let app = try await openDemo()
+        let compose = app.buttons["Compose"].firstMatch
+        let close = app.buttons["Close"].firstMatch
+        let menu = app.buttons["Mailboxes"].firstMatch
+        let subject = app.descendants(matching: .any)["subjectField"].firstMatch
+        compose.tap()
+        XCTAssertTrue(subject.waitForExistence(timeout: 6))
+        subject.tap()
+        subject.typeText("Only a subject")
+        let body = app.textViews["messageBody"].firstMatch
+        body.tap()
+        body.typeText("   ")
+        close.tap()
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertFalse(app.buttons["saveDraft"].exists)
+        XCTAssertEqual(menu.value as? String ?? "", "")
+
+        compose.tap()
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        body.tap()
+        body.typeText("Keep until I choose.")
+        close.tap()
+        let delete = app.buttons["Delete Draft"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["saveDraft"].firstMatch.exists)
+        capture("Written draft")
+        delete.tap()
+        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(menu.value as? String ?? "", "")
+    }
+
+    func testDeletingASavedDraftRemovesTheRowAndBadgeAcrossRelaunch() async throws {
+        let app = try await openDemo()
+        writeMessage(app, subject: "Delete this draft")
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["saveDraft"].firstMatch.tap()
+        let menu = mailboxesWithOneDraft(app)
+        menu.tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Delete this draft'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.press(forDuration: 0.8)
+        let delete = app.buttons["Delete Draft"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 4))
+        capture("Delete saved draft")
+        delete.tap()
+        XCTAssertFalse(row.exists)
+        XCTAssertTrue(app.staticTexts["No Drafts"].firstMatch.waitForExistence(timeout: 4))
+        capture("After deleting draft")
+        goBack(app)
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        XCTAssertEqual(menu.value as? String ?? "", "")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        XCTAssertEqual(menu.value as? String ?? "", "")
+        menu.tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["No Drafts"].firstMatch.waitForExistence(timeout: 4))
     }
 
     func testNewMessageSurvivesRelaunch() async throws {

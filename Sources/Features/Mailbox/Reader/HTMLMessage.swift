@@ -4,13 +4,13 @@ import SwiftUI
 import WebKit
 
 struct HTMLMessage: View {
-    let client: MailroomClient
+    let mailbox: Mailbox
+    private var client: MailroomClient { mailbox.client }
     let message: Message
     let content: MessageBody
     let html: String
     let allowed: Bool
     let lightPaper: Bool
-    let expired: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @State private var showOnce = false
     @State private var blocked = false
@@ -22,8 +22,20 @@ struct HTMLMessage: View {
             MessageText(text: content.text ?? message.preview)
         } else {
             if blocked && !allowed && !showOnce {
-                Button("Load Remote Images", systemImage: "photo") { showOnce = true }
-                    .buttonStyle(.bordered)
+                HStack(spacing: 6) {
+                    Button("Load Images", systemImage: "photo") { showOnce = true }
+                    Menu {
+                        Button("Always Load from This Sender", systemImage: "photo.on.rectangle") {
+                            showOnce = true
+                            Task { await mailbox.allowImages(from: message) }
+                        }
+                    } label: {
+                        Label("Image Options", systemImage: "chevron.down").labelStyle(.iconOnly)
+                    }
+                    .menuIndicator(.hidden)
+                    .buttonBorderShape(.circle)
+                }
+                .buttonStyle(.bordered)
             }
             MailDocument(message: self, dark: colorScheme == .dark, canLoadRemote: allowed || showOnce, height: $height,
                          blocked: $blocked, failed: $failed)
@@ -90,7 +102,7 @@ private struct MailDocument: UIViewRepresentable {
                 do {
                     return try await document.message.image(source, canLoadRemote: document.canLoadRemote)
                 } catch {
-                    if !Task.isCancelled, isSessionFailure(error) { document.message.expired() }
+                    if !Task.isCancelled, isSessionFailure(error) { document.message.mailbox.expire() }
                     throw error
                 }
             }

@@ -24,6 +24,13 @@ final class Delivery {
         while current() {
             do {
                 switch work {
+                case .discard:
+                    guard let ref = draft.reference, ref.account == draft.account else { throw MailroomError.invalidCall }
+                    _ = try await client.move([ref], to: .trash)
+                    guard current() else { return }
+                    try draft.removeFromDevice()
+                    await mailbox.refresh()
+                    return
                 case .save(let save):
                     let again = mailbox.newSaves.remove(save.id) == nil
                     let saved = try await client.saveDraft(save, isAgain: again)
@@ -54,7 +61,7 @@ final class Delivery {
                     } else {
                         outgoing = try await client.send(press)
                     }
-                    guard current(), let context = draft.modelContext else { return }
+                    guard current() else { return }
                     guard outgoing.id == press.id.uuidString, outgoing.draft.account == draft.account else {
                         throw MailroomError.invalidResponse
                     }
@@ -62,9 +69,7 @@ final class Delivery {
                         throw MailroomError.invalidResponse
                     }
                     if outgoing.state == .accepted {
-                        context.delete(draft)
-                        do { try context.save() }
-                        catch { context.rollback(); throw MailroomError.secureStorage }
+                        try draft.removeFromDevice()
                         await mailbox.refresh()
                         return
                     }
@@ -103,7 +108,10 @@ final class Delivery {
                     return
                 }
                 do {
-                    if case .undo(let press) = work {
+                    if case .discard = work {
+                        try draft.record(nil, reference: draft.reference)
+                        mailbox.failure = "Couldn’t delete the draft. It’s back in Drafts."
+                    } else if case .undo(let press) = work {
                         // A refused Undo says nothing about a Send still in flight.
                         try draft.record(.send(press), reference: draft.reference)
                         mailbox.failure = reason

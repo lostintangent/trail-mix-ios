@@ -65,7 +65,11 @@ extension Mailbox {
             if expired || change.undoRequested { return ([], []) }
             switch row {
             case .conversation(let summary):
-                let messages = try await client.conversation(summary.id)
+                let messages = if let opening = change.opening {
+                    try await opening.value
+                } else {
+                    try await client.conversation(summary.id)
+                }
                 guard messages.allSatisfy({ $0.account == summary.account && $0.conversation == summary.id })
                 else { throw MailroomError.invalidResponse }
                 refs += change.action.targets(in: messages, scope: change.scope, folders: folders)
