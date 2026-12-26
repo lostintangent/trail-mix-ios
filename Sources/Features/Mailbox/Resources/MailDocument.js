@@ -1,94 +1,80 @@
-// Executed by the app in an isolated world. The sender's markup only enters an inert template.
-// Copy known elements into a new tree. Nothing from the template is adopted or evaluated.
-const template = document.createElement('template');
-template.innerHTML = html;
-const tags = new Set('a abbr address article b bdi bdo blockquote br caption center cite code col colgroup dd del div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li main mark ol p pre q s section small span strong sub sup table tbody td tfoot th thead tr u ul wbr'.split(' '));
-const drop = new Set('script style template iframe object embed svg math audio video noscript canvas head title meta link base input button select textarea'.split(' '));
-const style = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'font-family',
-    'line-height', 'text-decoration', 'text-align', 'vertical-align', 'border-radius', 'border',
-    'border-top', 'border-bottom', 'border-collapse', 'padding', 'margin', 'letter-spacing'];
+// Only this isolated world sees the source message. The web reader writes the sandboxed frame.
+// WebKit sees only opaque document-local handles. Swift supplies the bytes on demand.
 const sources = new Map();
-const mail = document.getElementById('mail');
-
-// Use the web reader's contrast and tint rules on the sanitized declarations only.
-// Background images and sender stylesheets never cross the native reader's allowlist.
-const colors = MailColors.mailColors({
-    paper: MailColors.parseHex('#1c1c1e'),
-    ink: MailColors.parseHex('#f2f2f7'),
-    lightInk: MailColors.parseHex('#202124')
-}, () => false);
-const schemes = Array.from(template.content.querySelectorAll('meta[name="color-scheme" i],meta[name="supported-color-schemes" i]'),
-    meta => MailColors.schemeOf(meta.content));
-if (lightPaper || (schemes.includes('light') && !schemes.includes('dark'))) colors.declare('light');
-
-// Inspect the inert source before stripping styles and hidden ancestors. Never submit
-// a tracked URL to the image proxy, even if it also appears in a visible element.
-const trackers = new Set();
-const unseen = unseenImages(() => Array.from(template.content.querySelectorAll('style'), el => el.textContent));
-for (const image of template.content.querySelectorAll('img[src]')) {
-    const url = webAddress(image.getAttribute('src').trim());
-    if (url && (isTrackingAddress(url) || unseen(image))) trackers.add(url.href);
+function handle(source) {
+    if (!sources.has(source)) sources.set(source, 'cid://mail/' + sources.size);
+    return sources.get(source);
 }
+const paper = '#1c1c1e', ink = '#f2f2f7', lightInk = '#202124';
+const mail = WebReader.sanitizeMail(html, {
+    part: id => handle('cid:' + encodeURIComponent(id)),
+    remote: canLoadRemote ? handle : undefined
+}, {
+    paper: WebReader.parseHex(paper), ink: WebReader.parseHex(ink), lightInk: WebReader.parseHex(lightInk)
+});
+const dark = darkMode && !lightPaper && mail.paper !== 'light';
+const page = WebReader.frameDocument({html: mail.html, sources: []}, {
+    colorScheme: dark ? 'dark' : 'light', paper: dark ? paper : '#fff',
+    ink: dark ? ink : lightInk, lightInk, link: dark ? '#80bfff' : '#165bc2', lightLink: '#165bc2',
+    font: '-apple-system-body', monospace: 'ui-monospace', quotes: 'shown'
+});
 
-function webAddress(raw) {
-    try {
-        const url = new URL(raw.startsWith('//') ? 'https:' + raw : raw);
-        if (/^https?:$/.test(url.protocol) && !url.username && !url.password) return url;
-    } catch {}
-}
-
-function copy(node, parent, depth) {
-    if (node.nodeType === Node.TEXT_NODE) {
-        parent.append(document.createTextNode(node.textContent));
-        return;
-    }
-    if (depth > 80 || !(node instanceof HTMLElement)) return;
-    const tag = node.localName;
-    if (drop.has(tag) || node.hidden || node.style.display === 'none' ||
-        node.style.visibility === 'hidden' || node.style.opacity === '0') return;
-    const element = document.createElement(tags.has(tag) ? tag : 'span');
-    for (const property of style) {
-        const value = node.style.getPropertyValue(property);
-        if (value && !/[\\@]|url\s*\(|var\s*\(/i.test(value)) element.style.setProperty(property, value);
-    }
-    for (const [attribute, property] of [['bgcolor', 'background-color'], ['color', 'color']]) {
-        const raw = node.getAttribute(attribute)?.trim();
-        if (raw && !element.style.getPropertyValue(property)) {
-            element.style.setProperty(property, /^[0-9a-f]{6}$/i.test(raw) ? '#' + raw : raw);
+// Wait until Swift has the handle table before starting any image requests.
+window.showMail = () => {
+    const frame = document.querySelector('iframe');
+    const doc = frame.contentDocument;
+    doc.open();
+    // The web frame normally names the proxy's HTTPS paths. Native images never use HTTP.
+    doc.write(page.start.replace('img-src data:;', 'img-src data: cid:;') + page.rest);
+    doc.close();
+    const root = doc.documentElement;
+    // Reflow desktop tables before scaling the entire message. Keep mobile media queries.
+    const base = doc.styleSheets[0];
+    base.insertRule(':where(table:not([cellspacing])){border-spacing:0}');
+    base.insertRule(':where(table:not([cellpadding]) > :is(thead,tbody,tfoot) > tr > :is(td,th)){padding:0}');
+    for (const table of doc.querySelectorAll('table')) {
+        const width = table.style.width || table.getAttribute('width');
+        if (/^\d+(px)?$/.test(width)) {
+            table.style.width = `min(100%, ${parseInt(width)}px)`;
         }
     }
-    if (MailColors.schemeOf(node.style.colorScheme) === 'light') colors.declare('light');
-    if (element.style.length && colors.adapt(element.style).needsInk) element.style.color = '#202124';
-    if (node.hasAttribute('align')) element.style.textAlign = node.getAttribute('align');
-    if (tag === 'table') element.style.textAlign = node.style.textAlign || 'start';
-    if (tag === 'td' && node.querySelector(':scope > table')) element.style.paddingInline = '10px';
-    if (node.dir) element.dir = node.dir;
-    if (tag === 'td' || tag === 'th') element.colSpan = Math.min(16, node.colSpan);
-    if (tag === 'a') {
-        const href = webAddress(node.getAttribute('href') || '');
-        if (href) {
-            element.href = href.href;
-            element.rel = 'noreferrer noopener';
+    for (const cell of doc.querySelectorAll('td[style],th[style]')) {
+        for (const edge of ['paddingLeft', 'paddingRight']) {
+            const inset = cell.style[edge];
+            if (inset.endsWith('px')) cell.style[edge] = `min(${inset}, 4vw)`;
         }
     }
-    if (tag === 'img') {
-        const raw = (node.getAttribute('src') || '').trim();
-        const cid = /^cid:/i.test(raw);
-        const url = webAddress(raw);
-        if (!cid && (!url || trackers.has(url.href))) return;
-        const source = cid ? raw : url.href;
-        if (!sources.has(source)) sources.set(source, sources.size);
-        element.dataset.image = String(sources.get(source));
-        element.alt = node.alt || '';
-        const width = node.getAttribute('width') || node.style.width;
-        if (/^\d{1,4}(?:px|%)?$/.test(width)) element.style.width = /^\d+$/.test(width) ? width + 'px' : width;
-    }
-    parent.append(element);
-    for (const child of node.childNodes) copy(child, element, depth + 1);
-}
 
-for (const node of template.content.childNodes) copy(node, mail, 0);
-if (colors.paper() === 'light') document.documentElement.style.colorScheme = 'only light';
-const observer = new ResizeObserver(() => window.webkit.messageHandlers.layout.postMessage(Math.ceil(mail.getBoundingClientRect().height)));
-observer.observe(mail);
-return { sources: Array.from(sources.keys()), trackers: trackers.size };
+    // As on the web, stop shrinking at half size and let the reader pan the remainder.
+    const box = document.body;
+    const sheet = frame.parentElement;
+    let pending = 0;
+    function fit() {
+        pending = 0;
+        const available = box.clientWidth;
+        if (!available) return;
+        frame.style.width = available + 'px';
+        const natural = root.scrollWidth;
+        let scale = 1;
+        if (natural > available + 1) {
+            frame.style.width = natural + 'px';
+            if (root.scrollWidth <= natural + 1) scale = Math.max(0.5, available / natural);
+            else frame.style.width = available + 'px';
+        }
+        const height = () => Math.ceil(root.getBoundingClientRect().height);
+        const measured = height();
+        frame.style.height = measured + 'px';
+        if (height() > measured) frame.style.height = Math.min(measured, screen.height) + 'px';
+        frame.style.transform = 'scale(' + scale + ')';
+        sheet.style.width = Math.ceil(frame.offsetWidth * scale) + 'px';
+        sheet.style.height = Math.ceil(frame.offsetHeight * scale) + 'px';
+        window.webkit?.messageHandlers?.layout?.postMessage(sheet.offsetHeight);
+    }
+    fit();
+    const schedule = () => { if (!pending) pending = requestAnimationFrame(fit); };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(box);
+    observer.observe(root);
+    doc.addEventListener('load', schedule, true);
+};
+return {sources: Array.from(sources.keys()), blocked: !canLoadRemote && mail.blockedImages};

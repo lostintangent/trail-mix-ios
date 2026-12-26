@@ -1,6 +1,6 @@
 # Trail Mix
 
-The test mailbox, image tracker rules and the test-only [notification fixture](https://github.com/lostintangent/trail-mix/blob/55bea7583ad19b96945ae08ec9dcbb9ac9424a53/tests/push-interop.json) come from [Trail Mix](https://github.com/lostintangent/trail-mix).
+The test mailbox, HTML reader and the test-only [notification fixture](https://github.com/lostintangent/trail-mix/blob/55bea7583ad19b96945ae08ec9dcbb9ac9424a53/tests/push-interop.json) come from [Trail Mix](https://github.com/lostintangent/trail-mix).
 
 MIT License
 
@@ -23,3 +23,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+# DOMPurify
+
+The bundled [DOMPurify 3.4.17](https://github.com/cure53/DOMPurify/tree/3.4.17) is copyright Cure53 and other contributors. It is bundled and minified for WebKit under the [Apache License, Version 2.0](Sources/Features/Mailbox/Resources/DOMPurify.txt).

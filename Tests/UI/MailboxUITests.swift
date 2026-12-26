@@ -412,8 +412,8 @@ final class MailboxUITests: XCTestCase {
             return rgba[0] < 128 && rgba[2] > rgba[0]
         }
         XCTAssertFalse(showsMasthead())
-        let protection = app.staticTexts["1 tracker blocked"].firstMatch
-        XCTAssertTrue(protection.waitForExistence(timeout: 4))
+        let trackerCount = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ trackers? blocked")).firstMatch
+        XCTAssertFalse(trackerCount.exists)
         let leave = app.buttons["Unsubscribe"].firstMatch
         XCTAssertTrue(leave.waitForExistence(timeout: 4))
         capture("Remote images blocked")
@@ -422,7 +422,7 @@ final class MailboxUITests: XCTestCase {
         let deadline = ContinuousClock.now + .seconds(10)
         while !showsMasthead() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(200)) }
         XCTAssertTrue(showsMasthead())
-        XCTAssertTrue(protection.exists)
+        XCTAssertFalse(trackerCount.exists)
         capture("Newsletter")
         leave.tap()
         XCTAssertTrue(app.staticTexts["Unsubscribed"].firstMatch.waitForExistence(timeout: 6))

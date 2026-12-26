@@ -14,7 +14,7 @@ When you return to the unified Inbox, the last page appears immediately while ne
 
 Open **Mailboxes → Junk** to see spam across all accounts or just the selected account. Long-press a conversation and choose **Move to Inbox** if it landed there by mistake.
 
-The reader shows plain text and a safe subset of HTML. You can tap HTTP and HTTPS links in plain text, including quoted replies. In Dark Mode it uses the web reader’s color rules for light backgrounds and text, preserving photos, strong colors and senders you’ve chosen to keep on light paper. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. The reader blocks tracking pixels before requesting images and shows how many it blocked. **Unsubscribe** appears when the Mailroom verifies a one-click offer. Tapping it asks the Mailroom to leave that list. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
+The reader shows plain text and uses the web app’s HTML sanitizer and layout styles. Desktop tables reflow to fit the phone. If a message still runs wide, you can scroll sideways once it reaches half size. You can tap HTTP and HTTPS links in plain text, including quoted replies. In Dark Mode it uses the web reader’s color rules for light backgrounds and text, preserving photos, strong colors and senders you’ve chosen to keep on light paper. It loads embedded images from the message. For other images it follows the account’s allowed senders or offers **Load Remote Images** for this message. The app fetches those images through the deployment’s proxy. The reader silently blocks tracking pixels, even when you allow remote images. **Unsubscribe** appears when the Mailroom verifies a one-click offer. Tapping it asks the Mailroom to leave that list. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
 
 ## Write and send
 
@@ -30,7 +30,12 @@ Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select
 
 Run `swift test` to check the Mailroom types, inbox and draft store. Use Product → Test in Xcode on iPhone Duo for the full UI suite, including terminating and relaunching the app mid-reply. See [AGENTS.md](AGENTS.md) for project conventions and mail safety.
 
-To update the bundled color rules, run `Scripts/reader-colors.sh /path/to/trail-mix` with a checkout of the web app that has its dependencies installed. The iPhone app uses the bundled copy at runtime.
+The app bundles Trail Mix’s HTML reader and DOMPurify. It never downloads executable code from a deployment. To refresh the reader, use a clean checkout of the web app with dependencies installed from its lockfile. The generated file records the source revision. Run the matching sample messages through WebKit whenever you update it.
+
+```sh
+Scripts/reader.sh /path/to/trail-mix
+TRAIL_MIX_READER=/path/to/trail-mix swift test --filter webReaderCorpus
+```
 
 ## Test with a demo Mailroom
 

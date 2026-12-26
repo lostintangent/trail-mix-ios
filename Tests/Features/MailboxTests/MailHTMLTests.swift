@@ -1,42 +1,71 @@
 #if os(macOS)
+import Mailroom
 import Testing
 import WebKit
 @testable import Mailbox
 
-@Test func lightMailAdaptsToDarkPaperWhileStrongColorsAndSenderOverridesSurvive() async throws {
-    let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = .nonPersistent()
-    configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-    let view = WKWebView(frame: .zero, configuration: configuration)
+private func message(_ html: String, width: Int = 322, dark: Bool = false, lightPaper: Bool = false,
+                     allowed: Bool = false, image: @escaping (String) async throws -> MailImage? = { _ in nil })
+    async throws -> (view: WKWebView, blocked: Bool) {
+    let reader = MailHTML(image: image)
+    let view = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 640), configuration: reader.configuration())
     view.loadHTMLString(MailHTML.page, baseURL: nil)
     for _ in 0..<200 where view.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+    let blocked = try await reader.display(html, in: view, dark: dark, lightPaper: lightPaper, canLoadRemote: allowed)
+    return (view, blocked)
+}
+
+private func inspect(_ view: WKWebView, _ probe: String) async throws -> Any? {
+    try await view.callAsyncJavaScript("""
+        const frame = document.querySelector('iframe');
+        const doc = frame.contentDocument;
+        const rect = selector => doc.querySelector(selector).getBoundingClientRect();
+        \(probe)
+        """, arguments: [:], in: nil, contentWorld: .defaultClient)
+}
+
+@Test func digestKeepsRoomForTextAlongsideIconsAndThumbnails() async throws {
+    let url = try #require(Bundle.module.url(forResource: "Digest", withExtension: "html"))
+    let html = try String(contentsOf: url, encoding: .utf8)
+    for width in [322, 280, 600] {
+        let (view, blocked) = try await message(html, width: width)
+        #expect(blocked)
+        let result = try await inspect(view, """
+            return {natural: doc.documentElement.scrollWidth, name: rect('strong').height,
+                    title: rect('h3').width, heading: rect('h2').width,
+                    photo: doc.images[2].getBoundingClientRect().width,
+                    gap: doc.images[2].getBoundingClientRect().left - rect('h3').right};
+            """)
+        let sizes = try #require(result as? [String: Double])
+        #expect(try #require(sizes["natural"]) <= Double(width) + 1)
+        #expect(try #require(sizes["name"]) < 44)
+        #expect(try #require(sizes["title"]) > Double(width) * 0.55)
+        #expect(try #require(sizes["heading"]) >= Double(width) * 0.8)
+        #expect(try #require(sizes["photo"]) == 84)
+        #expect(try #require(sizes["gap"]) >= 0)
+    }
+}
+
+@Test func lightMailAdaptsToDarkPaperWhileStrongColorsAndSenderOverridesSurvive() async throws {
     let html = """
     <table bgcolor="ffffff"><tr><td style="color:black">Hello</td></tr></table>
-    <div style="background-color:#f2f6ff">Tint</div>
+    <div style="background-color:#f2f6ff" class="tint">Tint</div>
     <p style="background-color:#123456;color:#ffffff">Button</p>
     <img src="cid:logo" alt="Logo">
     """
-    let run = """
-    const mailRoot = document.getElementById('mail');
-    mailRoot.replaceChildren();
-    document.documentElement.style.colorScheme = scheme;
-    await (async () => {
-    \(try MailHTML.script())
-    })();
-    const style = tag => getComputedStyle(mailRoot.querySelector(tag));
-    return [style('table').backgroundColor, style('td').color, style('div').backgroundColor,
-            style('p').backgroundColor, style('p').color, style('img').filter];
-    """
-    func colors(_ scheme: String, light: Bool = false) async throws -> [String] {
-        let result = try await view.callAsyncJavaScript(run, arguments: [
-            "scheme": scheme, "html": html, "lightPaper": light
-        ], in: nil, contentWorld: .defaultClient)
+    func colors(dark: Bool, light: Bool = false) async throws -> [String] {
+        let (view, _) = try await message(html, dark: dark, lightPaper: light)
+        let result = try await inspect(view, """
+            const style = tag => doc.defaultView.getComputedStyle(doc.querySelector(tag));
+            return [style('table').backgroundColor, style('td').color, style('.tint').backgroundColor,
+                    style('p').backgroundColor, style('p').color, style('img').filter];
+            """)
         let values = try #require(result as? [String])
         try #require(values.count == 6)
         return values
     }
-    let normal = try await colors("light")
-    let dark = try await colors("dark")
+    let normal = try await colors(dark: false)
+    let dark = try await colors(dark: true)
     #expect(normal[0] == "rgb(255, 255, 255)")
     #expect(normal[1] == "rgb(0, 0, 0)")
     #expect(dark[0] == "rgb(28, 28, 30)")
@@ -45,6 +74,117 @@ import WebKit
     #expect(dark[3] == "rgb(18, 52, 86)")
     #expect(dark[4] == "rgb(255, 255, 255)")
     #expect(dark[5] == "none")
-    #expect(try await colors("dark", light: true) == normal)
+    #expect(try await colors(dark: true, light: true) == normal)
+}
+
+@Test func wideMailScalesOnlyWhenItCannotReflow() async throws {
+    for (width, scale) in [(240, 0.5), (420, 0.7), (720, 1.0)] {
+        let (view, _) = try await message("<div style='width:600px'>Fixed layout</div>", width: width)
+        let result = try await inspect(view, """
+            const section = frame.parentElement;
+            return [frame.getBoundingClientRect().width / frame.offsetWidth,
+                    section.offsetWidth, section.parentElement.clientWidth, document.documentElement.scrollWidth];
+            """)
+        let sizes = try #require(result as? [Double])
+        try #require(sizes.count == 4)
+        #expect(abs(sizes[0] - scale) < 0.01)
+        #expect(sizes[1] == Double(max(300, width)))
+        #expect(sizes[2] == Double(width))
+        #expect(sizes[3] == Double(width))
+    }
+}
+
+@Test func trackerAddressesNeverReachTheImageLoaderEvenWhenRepeated() async throws {
+    let html = """
+        <style>
+        @media(max-width:400px) { .name { font-size:21px } }
+        .name { background-image:url(https://example.org/bg.png) }
+        .pixel { background-image:url(https://example.org/repeat.gif) }
+        </style>
+        <p class="name">A mobile heading</p>
+        <p class="pixel">Visible</p>
+        <img src="https://example.org/repeat.gif" width="100" height="100">
+        <img src="https://example.org/repeat.gif" width="1" height="1">
+        <img src="https://u1.ct.sendgrid.net/wf/open?upn=receipt">
+        <div hidden><img src="https://example.org/hidden"></div>
+        <img src="cid:my%20logo">
+        <img srcset="https://example.org/photo.png 1x">
+        """
+    for allowed in [false, true] {
+        var requested: Set<String> = []
+        let (view, blocked) = try await message(html, allowed: allowed) { source in
+            requested.insert(source)
+            return try MailImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#.utf8),
+                                 type: "image/svg+xml")
+        }
+        let result = try await inspect(view, """
+            await Promise.allSettled(Array.from(doc.images, img => img.decode()));
+            return doc.defaultView.getComputedStyle(doc.querySelector('.name')).fontSize;
+            """)
+        #expect(result as? String == "21px")
+        #expect(blocked == !allowed)
+        var expected: Set<String> = ["cid:my%20logo"]
+        if allowed { expected.formUnion(["https://example.org/bg.png", "https://example.org/photo.png"]) }
+        #expect(requested == expected)
+    }
+}
+
+@Test func trackerInPictureIsBlockedAndRepeatedSpacerKeepsItsSize() async throws {
+    let html = """
+        <picture><source srcset="https://example.org/pixel.png"><img width="1" height="1"></picture>
+        <img src="https://example.org/spacer.gif" width="1" height="1">
+        <img class="spacer" src="https://example.org/spacer.gif" width="20" height="1">
+        """
+    for allowed in [false, true] {
+        var requests = 0
+        let (view, blocked) = try await message(html, allowed: allowed) { _ in
+            requests += 1
+            return nil
+        }
+        let result = try await inspect(view, """
+            await Promise.allSettled(Array.from(doc.images, img => img.decode()));
+            const spacer = doc.querySelector('.spacer')?.getBoundingClientRect();
+            return spacer?.width === 20 && spacer?.height === 1;
+            """)
+        #expect(requests == 0)
+        #expect(!blocked)
+        #expect(result as? Bool == true)
+    }
+}
+
+/// Run against the matching web checkout when refreshing the bundled reader.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["TRAIL_MIX_READER"] != nil))
+func webReaderCorpus() async throws {
+    let root = try #require(ProcessInfo.processInfo.environment["TRAIL_MIX_READER"])
+    let corpus = URL(filePath: root).appending(path: "tests/reader/corpus")
+    for kind in ["hostile", "trackers", "real"] {
+        let files = try FileManager.default.contentsOfDirectory(at: corpus.appending(path: kind),
+                                                                includingPropertiesForKeys: nil)
+        let cases = files.filter { $0.pathExtension == "html" }
+        try #require(!cases.isEmpty)
+        for file in cases {
+            let html = try String(contentsOf: file, encoding: .utf8)
+                .replacingOccurrences(of: "{{canary}}", with: "https://example.org")
+            for allowed in [false, true] {
+                var remote: [String] = []
+                let (view, _) = try await message(html, allowed: allowed) { source in
+                    if !source.hasPrefix("cid:") { remote.append(source) }
+                    return nil
+                }
+                let safe = try await inspect(view, """
+                    await Promise.allSettled(Array.from(doc.images, img => img.decode()));
+                    return !doc.querySelector('script, form, iframe, object, embed, [onload], [onerror]') &&
+                        Array.from(doc.images).every(el => !el.src || /^(cid:|data:)/.test(el.src)) &&
+                        doc.querySelector('meta[http-equiv="Content-Security-Policy"]').content
+                            .includes("default-src 'none'; img-src data: cid:;");
+                    """)
+                #expect(safe as? Bool == true, "\(file.lastPathComponent)")
+                if !allowed { #expect(remote.isEmpty, "\(file.lastPathComponent)") }
+                if kind == "trackers" {
+                    #expect(remote.allSatisfy { $0.contains("keep") }, "\(file.lastPathComponent)")
+                }
+            }
+        }
+    }
 }
 #endif

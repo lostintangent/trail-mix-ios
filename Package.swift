@@ -19,7 +19,7 @@ let package = Package(
             name: "MailroomTests", dependencies: ["Mailroom"], path: "Tests/Shared/MailroomTests",
             resources: [.copy("Fixtures/push-interop.json")]),
         .testTarget(
-            name: "MailboxTests", dependencies: ["Mailbox"], path: "Tests/Features/MailboxTests", resources: [.copy("Fixtures/Mailbox.json")],
+            name: "MailboxTests", dependencies: ["Mailbox"], path: "Tests/Features/MailboxTests", resources: [.process("Fixtures")],
             swiftSettings: mainActor),
     ]
 )
