@@ -119,6 +119,12 @@ final class Mailbox {
     }
     private(set) var accounts: [Account] = []
     private(set) var folders: [MailFolder] = []
+    /// Only a verified refresh can supply a count. Never project the saved page onto the app icon.
+    var inboxUnread: Int? {
+        guard !expired else { return 0 }
+        guard revision > 0 else { return nil }
+        return folders.inboxUnread
+    }
     private var rows = MailRows()
     // Keep only the unified first page. Pending gestures are applied once, by items.
     @ObservationIgnored private var inbox: [InboxItem]?
@@ -301,6 +307,17 @@ final class Mailbox {
         }
         rows.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         return (Array(rows.dropFirst(offset).prefix(50)), hasMore || rows.count > end ? end : nil)
+    }
+}
+
+extension Array where Element == MailFolder {
+    var inboxUnread: Int? {
+        var total = 0
+        for folder in self where folder.role == .inbox {
+            guard let unread = folder.unread, unread >= 0, unread <= Int.max - total else { return nil }
+            total += unread
+        }
+        return total
     }
 }
 

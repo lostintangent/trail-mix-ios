@@ -10,6 +10,8 @@ Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address 
 
 ## Read and organize mail
 
+When the Inbox first has unread mail, choose **Allow** in the iOS notifications prompt to show a Home Screen badge. Trail Mix requests only badges. The number counts unread messages across all Inboxes, even when a search or a single account is open. It updates as mail syncs while the app is open and when you return. New mail arriving while the app is closed won’t update it until then. To change this later, open **Settings → Notifications → Trail Mix → Badges**.
+
 When you return to the unified Inbox, the last page appears immediately while new mail loads. Pending moves stay hidden, and Undo restores the row. Pull down to reload the visible list. Switch accounts and folders from Mailboxes, filter unread mail, search, or open a repository bundle. In a combined mailbox the color on each avatar identifies the account. A blue dot to the left marks unread mail. Swipe right for read status and flags. Swipe left for Archive or Trash, or swipe all the way left to move a conversation to Trash. Long-press a conversation or bundle for the same actions. Changes appear immediately. After moving mail to Trash from the list or reader, tap **Undo** within five seconds to put it back. Edit selects rows for a confirmed move to Trash. Restore moves them back to their source folders when known in this session, or to Inbox otherwise. On a personal deployment these actions change real mail.
 
 Open **Mailboxes → Junk** to see spam across all accounts or just the selected account. Long-press a conversation and choose **Move to Inbox** if it landed there by mistake.

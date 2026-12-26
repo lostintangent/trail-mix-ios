@@ -35,7 +35,52 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(demo.waitForExistence(timeout: 6))
         demo.tap()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 16))
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Trail Mix", "Notifications"))
+            .buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 2) {
+            capture("Badge permission")
+            allow.tap()
+        }
         XCTAssertTrue(app.buttons["Compose"].firstMatch.exists)
+    }
+
+    func testInboxBadge() async throws {
+        let app = try await openDemo()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func badge(_ name: String) throws -> Int {
+            app.terminate()
+            let icon = springboard.icons["Trail Mix"].firstMatch
+            XCTAssertTrue(icon.waitForExistence(timeout: 6))
+            capture(name)
+            let value = try XCTUnwrap(icon.value as? String)
+            if value.isEmpty { return 0 }
+            return try XCTUnwrap(Int(value.prefix(while: \.isNumber)))
+        }
+        func reopen() {
+            app.launch()
+            XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        }
+        let initial = try badge("Unread Inboxes")
+        XCTAssertGreaterThan(initial, 0)
+        reopen()
+        let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        func mark(_ label: String) {
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            row.press(forDuration: 0.8)
+            let action = app.buttons[label].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 3))
+            action.tap()
+            pullToRefresh(app)
+        }
+        mark("Mark as Read")
+        XCTAssertEqual(try badge("After marking read"), initial - 1)
+        reopen()
+        mark("Mark as Unread")
+        app.buttons["Mailboxes"].firstMatch.tap()
+        app.buttons["Sign Out"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Sign In"].waitForExistence(timeout: 6))
+        XCTAssertEqual(try badge("After signing out"), 0)
     }
 
     private func pullToRefresh(_ app: XCUIApplication) {

@@ -88,6 +88,8 @@ public struct MailFolder: Codable, Identifiable, Sendable {
     public let account: String
     public let path: String
     public let role: FolderRole?
+    /// Older saved Inbox pages did not store folder totals.
+    public let unread: Int?
 }
 
 public struct Moved: Decodable, Sendable {

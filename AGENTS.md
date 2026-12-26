@@ -6,6 +6,7 @@ Design for standard iPhones and both postures of iPhone Duo. Keep selection and 
 
 - The contract comes from [Trail Mix’s main branch](https://github.com/lostintangent/trail-mix/tree/main/src/features/mailroom/client). Read its AGENTS.md and the mail vocabulary under `src/features/mail/core`. Bring contract questions to the Trail Mix lead. Never edit that repository here.
 - Only the member’s Mailroom talks to mail servers. Queries give snapshots. A hint says what to refetch. Refetch visible snapshots on every socket open.
+- Use the latest verified folder totals for the Home Screen badge. Sum unread messages across all Inbox roles independently of the visible list and filter. Never publish a count from the saved page. Clear it on expiration and sign-out.
 - Identify mail by account, folder path, UIDVALIDITY and UID. Never infer folder roles from display names. Show the Junk role across accounts and per account, with Move to Inbox for misfiled conversations.
 - Save edits on the phone as they happen. Keep each member’s work isolated by deployment origin and Mailroom cache identity. Never drop work on expiration or a failed save. Send the last save and press in one request. Persist each save, Send or Undo before asking, keep its identifier through retries and honor the ten-second Undo window from the tap. No offline send queue.
 - Test with sample or demo mail only. Never log message content, credentials, or session data. Treat message HTML and remote resources as untrusted.

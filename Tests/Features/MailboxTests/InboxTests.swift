@@ -28,6 +28,22 @@ struct SampleMailbox: Decodable {
     #expect(!search.showsAccountStamps(accountCount: 1))
 }
 
+@Test func unreadBadgeCountsMessagesAcrossInboxesOnly() throws {
+    let folders = try JSONDecoder().decode([MailFolder].self, from: Data(#"""
+        [{"account":"personal","path":"Mail","role":"inbox","unread":144},
+         {"account":"work","path":"Received","role":"inbox","unread":14},
+         {"account":"work","path":"Spam","role":"junk","unread":31},
+         {"account":"personal","path":"Inbox","role":"archive","unread":6},
+         {"account":"personal","path":"Nested","unread":2}]
+        """#.utf8))
+    #expect(folders.inboxUnread == 158)
+    #expect(folders.filter { $0.role != .inbox }.inboxUnread == 0)
+    let saved = try JSONDecoder().decode([MailFolder].self, from: Data(#"""
+        [{"account":"personal","path":"Mail","role":"inbox"}]
+        """#.utf8))
+    #expect((folders + saved).inboxUnread == nil)
+}
+
 @Test func bulkMovesUseFolderRolesAndLeaveOtherCopiesAlone() throws {
     let thread = try #require(SampleMailbox.load().threads.first)
     let account = thread.summary.account

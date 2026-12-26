@@ -1,6 +1,7 @@
 #if os(iOS)
 import Mailroom
 import SwiftUI
+import UserNotifications
 
 public struct MailboxView: View {
     private let cache: InboxCache?
@@ -9,6 +10,7 @@ public struct MailboxView: View {
     private enum Phase { case opening, ready, offline, signingOut }
     @State private var phase = Phase.opening
     @State private var storageError = false
+    @Environment(\.scenePhase) private var scene
 
     public init(cache: InboxCache? = nil) { self.cache = cache }
 
@@ -46,11 +48,30 @@ public struct MailboxView: View {
         .task(id: phase) {
             if phase == .opening { await restore() }
         }
+        .task(id: badgeCount) {
+            guard let count = badgeCount else { return }
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            guard !Task.isCancelled else { return }
+            if settings.authorizationStatus == .notDetermined {
+                guard count > 0, (try? await center.requestAuthorization(options: .badge)) == true else { return }
+            } else if settings.badgeSetting != .enabled {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            try? await center.setBadgeCount(count)
+        }
         .alert("Couldn’t Sign Out", isPresented: $storageError) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Unlock your iPhone and try again.")
         }
+    }
+
+    private var badgeCount: Int? {
+        guard phase == .ready, scene == .active else { return nil }
+        guard let mailbox else { return 0 }
+        return mailbox.inboxUnread
     }
 
     @ViewBuilder
