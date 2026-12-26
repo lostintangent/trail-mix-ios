@@ -176,6 +176,48 @@ struct SampleMailbox: Decodable {
     #expect(archive.applying(to: flagged, in: MailScope()).isEmpty)
 }
 
+@Test func unflagSurvivesStaleSnapshotsUntilTheLastRowIsGone() throws {
+    var summary = try #require(SampleMailbox.load().threads.first).summary
+    summary.flagged = true
+    let item = InboxItem.conversation(summary)
+    let view = MailScope(folder: .flagged)
+    let now = ContinuousClock.now
+    var rows = MailRows()
+    rows.visible = [item]
+    let change = MailChange(.mark(.flagged(false)), scope: view, rows: [item])
+    rows.settle(change, in: view, now: now)
+    #expect(rows.visible.isEmpty)
+    rows.receive([item], in: view, next: nil, now: now + .seconds(1))
+    #expect(rows.visible.isEmpty)
+    rows.receive([], in: MailScope(), next: nil, now: now + .seconds(2))
+    rows.receive([], in: view, next: 50, now: now + .seconds(3))
+    rows.receive([item], in: view, next: nil, appending: true, now: now + .seconds(4))
+    #expect(rows.visible.isEmpty)
+    rows.receive([], in: view, next: nil, now: now + .seconds(5))
+    // The next flag may come from a different device.
+    rows.receive([item], in: view, next: nil, now: now + .seconds(6))
+    #expect(rows.visible.map(\.id) == [item.id])
+}
+
+@Test func acceptedFlagsFollowTheRowAndYieldToNewerChangesOrTimeout() throws {
+    var summary = try #require(SampleMailbox.load().threads.first).summary
+    summary.flagged = true
+    let item = InboxItem.conversation(summary)
+    let view = MailScope(folder: .flagged)
+    let inbox = MailScope()
+    let now = ContinuousClock.now
+    var rows = MailRows()
+    rows.settle(MailChange(.mark(.flagged(false)), scope: view, rows: [item]), in: inbox, now: now)
+    rows.receive([item], in: inbox, next: nil, now: now)
+    #expect(rows.visible.first?.isFlagged == false)
+    let unflagged = rows.visible
+    rows.settle(MailChange(.mark(.flagged(true)), scope: inbox, rows: unflagged), in: inbox, now: now)
+    rows.receive(unflagged, in: inbox, next: nil, now: now + .seconds(1))
+    #expect(rows.visible.first?.isFlagged == true)
+    rows.receive(unflagged, in: inbox, next: nil, now: now + .seconds(10))
+    #expect(rows.visible.first?.isFlagged == false)
+}
+
 @Test func newestActionsSkipSavedRepliesAndUseTheCurrentOrderForTies() throws {
     func message(_ uid: Int, draft: Bool = false) throws -> Message {
         let json = #"""

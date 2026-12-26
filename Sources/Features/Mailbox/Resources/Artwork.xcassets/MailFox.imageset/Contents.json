@@ -1,6 +1,6 @@
 {
   "images": [
-    { "filename": "RestingFox.svg", "idiom": "universal" }
+    { "filename": "MailFox.svg", "idiom": "universal" }
   ],
   "info": { "author": "xcode", "version": 1 },
   "properties": { "preserves-vector-representation": true }

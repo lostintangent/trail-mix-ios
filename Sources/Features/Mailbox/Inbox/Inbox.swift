@@ -326,7 +326,11 @@ struct Inbox: View {
         } else if !mailbox.scope.search.isEmpty {
             ContentUnavailableView.search(text: mailbox.scope.search)
         } else if mailbox.scope.unread {
-            CaughtUp()
+            CaughtUp(kind: .unread)
+        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .junk {
+            CaughtUp(kind: .junk)
+        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .flagged {
+            CaughtUp(kind: .flagged)
         } else {
             ContentUnavailableView("No Messages", systemImage: mailbox.scope.folder.symbol)
         }

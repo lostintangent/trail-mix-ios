@@ -77,11 +77,38 @@ struct MailRows {
     var visible: [InboxItem] = []
     private var unfiltered: [InboxItem]?
 
-    mutating func settle(_ change: MailChange, in scope: MailScope) {
+    // setFlags can finish before the index catches up. Stop projecting each flag at the
+    // first confirming snapshot, or after ten seconds if that confirmation never arrives.
+    private var acceptedFlags: [String: (value: Bool, until: ContinuousClock.Instant)] = [:]
+
+    mutating func settle(_ change: MailChange, in scope: MailScope, now: ContinuousClock.Instant = .now) {
+        if let flag = change.action.flag {
+            for id in change.ids { acceptedFlags[id] = (flag, now + .seconds(10)) }
+        }
         visible = change.applying(to: visible, in: scope)
         if let unfiltered {
             self.unfiltered = change.applying(to: unfiltered, in: scope.includingRead)
         }
+    }
+
+    mutating func receive(_ items: [InboxItem], in scope: MailScope, next: Int?,
+                          appending: Bool = false, now: ContinuousClock.Instant = .now) {
+        acceptedFlags = acceptedFlags.filter { now < $0.value.until }
+        var seen = appending ? Set(visible.map(\.id)) : []
+        let page = items.compactMap { item -> InboxItem? in
+            guard seen.insert(item.id).inserted else { return nil }
+            guard let flag = acceptedFlags[item.id] else { return item }
+            if flag.value == item.isFlagged {
+                acceptedFlags[item.id] = nil
+                return item
+            }
+            return MailAction.mark(.flagged(flag.value)).applying(to: item, in: scope)
+        }
+        // Only the entire Flagged list can confirm an unflag by absence.
+        if !appending, next == nil, scope == MailScope(folder: .flagged) {
+            acceptedFlags = acceptedFlags.filter { id, flag in flag.value || seen.contains(id) }
+        }
+        if appending { visible += page } else { visible = page }
     }
 
     @discardableResult
@@ -137,7 +164,7 @@ final class Mailbox {
     func settle(_ change: MailChange) {
         generation += 1
         rows.settle(change, in: scope)
-        if change.scope.isInbox, let inbox {
+        if change.scope.isInbox || change.action.flag != nil, let inbox {
             saveInbox(change.applying(to: inbox, in: MailScope()))
         }
     }
@@ -204,8 +231,7 @@ final class Mailbox {
             guard request == generation, current == scope, !Task.isCancelled else { return }
             self.accounts = listed
             self.folders = folders
-            var seen: Set<String> = []
-            self.rows.visible = rows.filter { seen.insert($0.id).inserted }
+            self.rows.receive(rows, in: current, next: cursor)
             next = cursor
             if current == MailScope() { saveInbox(self.rows.visible) }
             revision += 1
@@ -222,8 +248,7 @@ final class Mailbox {
         do {
             let (more, cursor) = try await page(for: current, folders: folders, at: offset)
             guard generation == request, scope == current, next == offset, !Task.isCancelled else { return }
-            var seen = Set(rows.visible.map(\.id))
-            rows.visible += more.filter { seen.insert($0.id).inserted }
+            rows.receive(more, in: current, next: cursor, appending: true)
             next = cursor
         } catch {
             if request == generation && !Task.isCancelled { handle(error) }

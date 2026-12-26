@@ -21,9 +21,9 @@ final class MailChange: Identifiable {
     }
 
     func applying(to items: [InboxItem], in view: MailScope) -> [InboxItem] {
-        // A move from one account’s Inbox is also visible in the unified Inbox.
-        guard scope.includingRead == view.includingRead || (scope.isInbox && view.includingRead == MailScope())
-        else { return items }
+        // Flags follow the same conversation across folders. Inbox moves also affect the unified Inbox.
+        guard action.flag != nil || scope.includingRead == view.includingRead ||
+                (scope.isInbox && view.includingRead == MailScope()) else { return items }
         if undoRequested {
             let present = Set(items.map(\.id))
             let missing = rows.filter { !present.contains($0.id) && (!view.unread || $0.isUnread) }
@@ -31,20 +31,30 @@ final class MailChange: Identifiable {
             return (items + missing).sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         }
         return items.compactMap { item in
-            guard ids.contains(item.id) else { return item }
-            switch item {
-            case .conversation(var row):
-                guard update(unread: &row.unread, flagged: &row.flagged, in: view) else { return nil }
-                return .conversation(row)
-            case .bundle(var row):
-                guard update(unread: &row.unread, flagged: &row.flagged, in: view) else { return nil }
-                return .bundle(row)
-            }
+            ids.contains(item.id) ? action.applying(to: item, in: view) : item
+        }
+    }
+}
+
+extension MailAction {
+    var flag: Bool? {
+        guard case .mark(.flagged(let on)) = self else { return nil }
+        return on
+    }
+
+    func applying(to item: InboxItem, in view: MailScope) -> InboxItem? {
+        switch item {
+        case .conversation(var row):
+            guard update(unread: &row.unread, flagged: &row.flagged, in: view) else { return nil }
+            return .conversation(row)
+        case .bundle(var row):
+            guard update(unread: &row.unread, flagged: &row.flagged, in: view) else { return nil }
+            return .bundle(row)
         }
     }
 
     private func update(unread: inout Int, flagged: inout Bool, in view: MailScope) -> Bool {
-        switch action {
+        switch self {
         case .mark(.seen(let read)):
             unread = read ? 0 : max(1, unread)
             return !view.unread || !read

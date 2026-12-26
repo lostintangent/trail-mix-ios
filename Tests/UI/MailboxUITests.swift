@@ -258,7 +258,7 @@ final class MailboxUITests: XCTestCase {
         menu.tap()
         app.buttons["Work"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Work"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["No Messages"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["No junk mail."].firstMatch.waitForExistence(timeout: 8))
         capture("Work Junk")
         menu.tap()
         app.buttons["Inbox"].firstMatch.tap()
