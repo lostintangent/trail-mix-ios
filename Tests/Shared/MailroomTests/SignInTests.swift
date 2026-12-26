@@ -49,7 +49,9 @@ private func exampleService() throws -> OAuthService {
     #expect(throws: MailroomError.invalidResponse) { try second.authorizationCode(from: valid) }
     let denied = try #require(URL(string: callback + "&error=access_denied"))
     #expect(throws: MailroomError.authorizationDenied) { try request.authorizationCode(from: denied) }
-    for malformed in [callback + "&code=one&code=two", callback + "&state=b&code=b",
+    for malformed in [SignIn.callback + "?state=unrelated&error=invalid_client",
+                      callback + "&error=invalid_client&code=one", callback + "&error=invalid_client&error=access_denied",
+                      callback + "&code=one&code=two", callback + "&state=b&code=b",
                       callback + "&code=one#fragment", "mx.trl.trailmix://oauth/callback?state=\(state)&code=one"] {
         let url = try #require(URL(string: malformed))
         #expect(throws: MailroomError.invalidResponse) { try request.authorizationCode(from: url) }
@@ -99,6 +101,17 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
             status = 201
             body = #"{"client_id":"example"}"#
         case ("example.cloudflareaccess.com", "/token"):
+            let stream = request.httpBodyStream ?? InputStream(data: request.httpBody ?? Data())
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            let fields = String(decoding: buffer.prefix(max(count, 0)), as: UTF8.self).split(separator: "&")
+            if fields.contains("client_id=forgotten") {
+                status = 401
+                body = #"{"error":"unauthorized_client"}"#
+                break
+            }
             body = #"""
             {"token_type":"bearer","expires_in":900,"scope":"","resource":"https://mail.example/",
              "access_token":"test-access","refresh_token":"test-refresh"}
@@ -140,31 +153,106 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
     }
 }
 
-@Test func personalConnectionRefreshesOnceAndAuthenticatesWrites() async throws {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [AccessStub.self]
-    let origin = try SignIn.deployment("mail.example")
-    let transport = Transport(origin: origin, configuration: configuration)
-    let key = "OAuth.client.v2.https://mail.example.https://example.cloudflareaccess.com"
-    UserDefaults.standard.removeObject(forKey: key)
-    defer { UserDefaults.standard.removeObject(forKey: key) }
-    let service = try await OAuthService.discover(through: transport)
-    let old = OAuthService.Tokens(
-        tokenType: "bearer", resource: origin, expiresIn: 900, accessToken: "stale", refreshToken: "test-refresh")
-    let client = try await MailroomClient(personal: AccessGrant(service: service, tokens: old))
-    #expect(transport.session.configuration.httpCookieStorage == nil)
-    try await client.verifyIdentity()
-    #expect(try await client.accounts().isEmpty)
-    let ref = MessageRef(account: "a", path: "example", uidValidity: 2, uid: 1)
-    let press = SendPress(draft: ref, pressedAt: .now)
-    let save = DraftSave(input: DraftInput(account: "a", to: [], subject: "", markdown: ""))
-    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.cancelSend(press.id) }
-    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.send(press) }
-    await #expect(throws: MailroomError.refused("Test refusal")) { try await client.saveDraft(save, isAgain: false) }
-    #expect(try await client.move([ref], to: .trash).isEmpty)
-    #expect(try await client.setFlags([ref], .seen(true)).isEmpty)
-    try await client.signOut()
-    await #expect(throws: MailroomError.signInRequired) { try await client.accounts() }
+// These tests exercise the same deployment's cached registration.
+@Suite(.serialized)
+struct AccessRegistration {
+    private let key = "OAuth.client.v2.https://mail.example.https://example.cloudflareaccess.com"
+
+    private func connection() throws -> Transport {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccessStub.self]
+        return Transport(origin: try SignIn.deployment("mail.example"), configuration: configuration)
+    }
+
+    @Test(arguments: ["error=invalid_client", "error=unauthorized_client", "code=first"])
+    @MainActor func forgottenClientGetsOneFreshAuthorization(first: String) async throws {
+        let defaults = UserDefaults.standard
+        let other = "OAuth.client.v2.https://other.example.https://example.cloudflareaccess.com"
+        defaults.set("other", forKey: other)
+        defaults.set("forgotten", forKey: key)
+        defer {
+            defaults.removeObject(forKey: key)
+            defaults.removeObject(forKey: other)
+        }
+        var requests: [[String: String]] = []
+        let grant = try await SignIn.authorize(through: connection()) { url in
+            let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            let fields = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+            requests.append(fields)
+            let state = try #require(fields["state"])
+            let reply = requests.count == 1 ? first : "code=second"
+            return try #require(URL(string: "\(SignIn.callback)?state=\(state)&\(reply)"))
+        }
+        try #require(requests.count == 2)
+        #expect(requests.map { $0["client_id"] } == ["forgotten", "example"])
+        #expect(requests[0]["state"] != requests[1]["state"])
+        #expect(requests[0]["code_challenge"] != requests[1]["code_challenge"])
+        #expect(grant.service.clientID == "example")
+        #expect(defaults.string(forKey: key) == "example")
+        #expect(defaults.string(forKey: other) == "other")
+    }
+
+    @Test @MainActor func denialAndRepeatedRejectionNeverLoop() async throws {
+        let defaults = UserDefaults.standard
+        defer { defaults.removeObject(forKey: key) }
+        for denied in [true, false] {
+            defaults.set("forgotten", forKey: key)
+            var attempts = 0
+            do {
+                _ = try await SignIn.authorize(through: connection()) { url in
+                    attempts += 1
+                    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                    let state = try #require(items?.first { $0.name == "state" }?.value)
+                    let error = denied ? "access_denied" : "invalid_client"
+                    return try #require(URL(string: "\(SignIn.callback)?state=\(state)&error=\(error)"))
+                }
+                Issue.record("Access refused authorization")
+            } catch let error as MailroomError {
+                #expect(error == (denied ? .authorizationDenied : .signInRequired))
+            }
+            #expect(attempts == (denied ? 1 : 2))
+            #expect(defaults.string(forKey: key) == (denied ? "forgotten" : nil))
+        }
+    }
+
+    @Test func backgroundRefreshDoesNotRegisterOrRemoveAnotherClient() async throws {
+        let defaults = UserDefaults.standard
+        defaults.set("forgotten", forKey: key)
+        defer { defaults.removeObject(forKey: key) }
+        let service = try await OAuthService.discover(through: connection())
+        let tokens = OAuthService.Tokens(tokenType: "bearer", resource: service.origin, expiresIn: 0,
+                                         accessToken: "expired", refreshToken: "test-refresh")
+        let grant = AccessGrant(service: service, tokens: tokens)
+        await #expect(throws: MailroomError.signInRequired) { try await grant.token() }
+        #expect(defaults.string(forKey: key) == "forgotten")
+        defaults.set("replacement", forKey: key)
+        try service.forgetRegistration()
+        #expect(defaults.string(forKey: key) == "replacement")
+    }
+
+    @Test func personalConnectionRefreshesOnceAndAuthenticatesWrites() async throws {
+        let transport = try connection()
+        let origin = transport.origin
+        UserDefaults.standard.removeObject(forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let service = try await OAuthService.discover(through: transport)
+        let old = OAuthService.Tokens(
+            tokenType: "bearer", resource: origin, expiresIn: 900, accessToken: "stale", refreshToken: "test-refresh")
+        let client = try await MailroomClient(personal: AccessGrant(service: service, tokens: old))
+        #expect(transport.session.configuration.httpCookieStorage == nil)
+        try await client.verifyIdentity()
+        #expect(try await client.accounts().isEmpty)
+        let ref = MessageRef(account: "a", path: "example", uidValidity: 2, uid: 1)
+        let press = SendPress(draft: ref, pressedAt: .now)
+        let save = DraftSave(input: DraftInput(account: "a", to: [], subject: "", markdown: ""))
+        await #expect(throws: MailroomError.refused("Test refusal")) { try await client.cancelSend(press.id) }
+        await #expect(throws: MailroomError.refused("Test refusal")) { try await client.send(press) }
+        await #expect(throws: MailroomError.refused("Test refusal")) { try await client.saveDraft(save, isAgain: false) }
+        #expect(try await client.move([ref], to: .trash).isEmpty)
+        #expect(try await client.setFlags([ref], .seen(true)).isEmpty)
+        try await client.signOut()
+        await #expect(throws: MailroomError.signInRequired) { try await client.accounts() }
+    }
 }
 
 private final class MemoryStore: SessionStore, Sendable {

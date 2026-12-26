@@ -74,11 +74,12 @@ struct ConnectMailbox: View {
                 return
             }
             #endif
-            let request = try await SignIn.start(at: address)
-            let response = try await browser.authenticate(
-                using: request.url, callback: .customScheme(SignIn.scheme),
-                preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
-            connected(try await request.finish(response))
+            let client = try await SignIn.connect(at: address) { url in
+                try await browser.authenticate(
+                    using: url, callback: .customScheme(SignIn.scheme),
+                    preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
+            }
+            connected(client)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             return
         } catch MailroomError.secureStorage {

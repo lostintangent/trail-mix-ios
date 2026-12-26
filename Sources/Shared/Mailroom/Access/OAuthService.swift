@@ -1,5 +1,10 @@
 import Foundation
 
+enum RejectedClient: String, Error, Decodable {
+    case invalid = "invalid_client"
+    case unauthorized = "unauthorized_client"
+}
+
 struct OAuthService: Sendable {
     var origin: URL { transport.origin }
     let endpoints: Endpoints
@@ -60,8 +65,7 @@ struct OAuthService: Sendable {
         try endpoints.validate(issuer: issuer)
         guard let registration = endpoints.registrationEndpoint else { throw MailroomError.accessNotConfigured }
 
-        // A dynamic public client ID is reusable. No credential goes in preferences.
-        let key = "OAuth.client.v2.\(origin.absoluteString).\(issuer.absoluteString)"
+        let key = registrationKey(origin: origin, issuer: issuer)
         let clientID: String
         if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
             clientID = existing
@@ -84,6 +88,20 @@ struct OAuthService: Sendable {
         return Self(endpoints: endpoints, clientID: clientID, transport: transport)
     }
 
+    // Bump this version when the registration metadata changes. Only a public ID goes in preferences.
+    private static func registrationKey(origin: URL, issuer: URL) -> String {
+        "OAuth.client.v2.\(origin.absoluteString).\(issuer.absoluteString)"
+    }
+
+    func forgetRegistration() throws {
+        let issuer = try SignIn.deployment(endpoints.issuer.absoluteString)
+        let key = Self.registrationKey(origin: origin, issuer: issuer)
+        // A late rejection must not remove a newer registration for the same deployment.
+        if UserDefaults.standard.string(forKey: key) == clientID {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     static func metadataURL(challenge: String, origin: URL) throws -> URL {
         guard challenge.lowercased().hasPrefix("bearer "),
               let match = challenge.firstMatch(of: /(?i)\bresource_metadata\s*=\s*"([^"]+)"/),
@@ -97,7 +115,8 @@ struct OAuthService: Sendable {
     func exchange(_ form: [String: String]) async throws -> Tokens {
         var fields = form
         fields["resource"] = origin.absoluteString
-        let response: Tokens = try await transport.oauth(request(to: endpoints.tokenEndpoint, fields: fields))
+        let response: Tokens = try await transport.oauth(request(to: endpoints.tokenEndpoint, fields: fields),
+                                                         codeExchange: form["grant_type"] == "authorization_code")
         guard response.tokenType.lowercased() == "bearer", response.expiresIn > 0, !response.accessToken.isEmpty,
               try SignIn.deployment(response.resource.absoluteString) == origin
         else { throw MailroomError.invalidResponse }
@@ -118,7 +137,9 @@ struct OAuthService: Sendable {
 }
 
 extension Transport {
-    func oauth<Value: Decodable>(_ original: URLRequest) async throws -> Value {
+    private struct Rejection: Decodable { let error: RejectedClient }
+
+    func oauth<Value: Decodable>(_ original: URLRequest, codeExchange: Bool = false) async throws -> Value {
         var request = original
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
@@ -129,7 +150,11 @@ extension Transport {
             decoder.keyDecodingStrategy = .convertFromSnakeCase
             guard let result = try? decoder.decode(Value.self, from: data) else { throw MailroomError.invalidResponse }
             return result
-        case 400, 401, 403: throw MailroomError.signInRequired
+        case 400, 401, 403:
+            if codeExchange, let rejection = try? JSONDecoder().decode(Rejection.self, from: data) {
+                throw rejection.error
+            }
+            throw MailroomError.signInRequired
         default: throw MailroomError.unavailable(retryAfter: nil)
         }
     }
