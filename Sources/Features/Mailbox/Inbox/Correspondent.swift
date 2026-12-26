@@ -41,7 +41,8 @@ struct Correspondent: View {
                 Image(uiImage: portrait)
                     .resizable()
                     .scaledToFill()
-                    .background(.quaternary)
+                    // Some site icons draw their mark with transparent space.
+                    .background(.white)
             } else {
                 address.initials
             }
