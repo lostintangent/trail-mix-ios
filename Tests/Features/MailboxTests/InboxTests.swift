@@ -45,6 +45,23 @@ struct SampleMailbox: Decodable {
     #expect(MailAction.trash.targets(in: messages, scope: MailScope(), folders: []).isEmpty)
 }
 
+@Test func junkUsesTheAccountRoleAndMovesOnlyThatCopyToInbox() throws {
+    let messages = try #require(SampleMailbox.load().threads.first).messages
+    let target = try #require(messages.first)
+    let folders = try JSONDecoder().decode([MailFolder].self, from: Data(#"""
+    [{"path":"\#(target.path)","account":"\#(target.account)","role":"junk"},
+     {"path":"Spam","account":"\#(target.account)","role":"archive"}]
+    """#.utf8))
+    let scope = MailScope(folder: .junk)
+    #expect(scope.includes(folders[0]))
+    #expect(!scope.includes(folders[1]))
+    #expect(!MailScope(account: "other", folder: .junk).includes(folders[0]))
+    let action = scope.folder.moveAction
+    #expect(action.role == .inbox)
+    #expect(action.targets(in: messages, scope: scope, folders: folders) ==
+        messages.filter { $0.id.folder == target.id.folder }.map(\.id))
+}
+
 @Test func readingAndUnflaggingApplyToTheThreadWhileFlaggingAndUnreadTargetOnlyTheNewest() throws {
     let messages = try #require(SampleMailbox.load().threads.first).messages
     let newest = try #require(messages.first)

@@ -52,3 +52,28 @@ final class RecipientCompletion: Identifiable {
         return before + address + (after.isEmpty ? ", " : after)
     }
 }
+
+/// A view of the draft string. Keep unfinished or malformed addresses editable.
+struct RecipientLine {
+    struct Pill {
+        let address: Address
+        let range: Range<String.Index>
+    }
+
+    private(set) var pills: [Pill] = []
+    let prefix: Substring
+    let entry: Substring
+
+    init(_ text: String) {
+        let fields = (try? Address.fields(in: text, allowingUnfinishedLast: true)) ?? []
+        var start = text.startIndex
+        for (part, next) in zip(fields, fields.dropFirst()) {
+            guard let address = try? Address(parsing: part) else { break }
+            let end = next.drop(while: \.isWhitespace).startIndex
+            pills.append(Pill(address: address, range: start..<end))
+            start = end
+        }
+        prefix = text[..<start]
+        entry = text[start...]
+    }
+}

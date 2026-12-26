@@ -94,7 +94,7 @@ private func roundTrip<T: Codable>(_ value: T) throws -> T {
 
 /// Only this test’s newly generated, simulated messages may move.
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
-func oneSimulatedDeliveryCanBeTrashedAndRestoredByReference() async throws {
+func oneSimulatedDeliveryCanBeRecoveredFromTrashAndJunkByReference() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
     let client = try await MailroomClient.localDemo(port: port)
     var changes = try await client.updates().makeAsyncIterator()
@@ -107,6 +107,7 @@ func oneSimulatedDeliveryCanBeTrashedAndRestoredByReference() async throws {
     let sent = try #require(folders.first { $0.role == .sent })
     let inbox = try #require(folders.first { $0.role == .inbox })
     let trash = try #require(folders.first { $0.role == .trash })
+    let junk = try #require(folders.first { $0.role == .junk })
     let subject = "Demo delivery \(UUID().uuidString)"
     let save = DraftSave(input: DraftInput(
         account: account.id, to: [Address(email: account.address)], subject: subject, markdown: "Test delivery."))
@@ -134,6 +135,14 @@ func oneSimulatedDeliveryCanBeTrashedAndRestoredByReference() async throws {
         let restored = try await client.move([move.to], to: original)
         #expect(restored.count == 1)
         #expect(restored.first?.to.path == original.path)
+        if original == inbox.id {
+            // Junk has its own conversations. Follow the move receipts across folders.
+            let filed = try await client.move(restored.map(\.to), to: .junk)
+            let misplaced = try #require(filed.first?.to)
+            #expect(misplaced.folder == junk.id)
+            let recovered = try await client.move([misplaced], to: .inbox)
+            #expect(recovered.map(\.to.folder) == [inbox.id])
+        }
     }
 }
 

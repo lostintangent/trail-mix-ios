@@ -3,7 +3,7 @@ import Mailroom
 import Observation
 
 enum Folder: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", flagged = "Flagged", sent = "Sent", archive = "Archive", trash = "Trash"
+    case inbox = "Inbox", flagged = "Flagged", sent = "Sent", archive = "Archive", junk = "Junk", trash = "Trash"
     var id: Self { self }
 
     var symbol: String {
@@ -12,6 +12,7 @@ enum Folder: String, CaseIterable, Identifiable {
         case .flagged: "flag"
         case .sent: "paperplane"
         case .archive: "archivebox"
+        case .junk: "xmark.bin"
         case .trash: "trash"
         }
     }
@@ -19,7 +20,7 @@ enum Folder: String, CaseIterable, Identifiable {
     var moveAction: MailAction {
         switch self {
         case .trash: .restore
-        case .archive: .inbox
+        case .archive, .junk: .inbox
         default: .archive
         }
     }
@@ -29,6 +30,7 @@ enum Folder: String, CaseIterable, Identifiable {
         case .inbox, .flagged: .inbox
         case .sent: .sent
         case .archive: .archive
+        case .junk: .junk
         case .trash: .trash
         }
     }

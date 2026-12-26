@@ -21,7 +21,7 @@ extension Message {
 
 extension Address {
     /// Completion and submission must agree on which commas belong to a display name.
-    package static func fields(in text: String) throws -> [Substring] {
+    package static func fields(in text: String, allowingUnfinishedLast: Bool = false) throws -> [Substring] {
         var quoted = false
         var escaped = false
         var angled = false
@@ -34,7 +34,7 @@ extension Address {
             else if !quoted && !angled { return c == "," || c == ";" || c.isNewline }
             return false
         }
-        guard !quoted, !angled else { throw MailroomError.invalidCall }
+        guard allowingUnfinishedLast || (!quoted && !angled) else { throw MailroomError.invalidCall }
         return fields
     }
 

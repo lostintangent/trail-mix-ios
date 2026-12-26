@@ -63,3 +63,25 @@ private extension Person {
     #expect(try JSONSerialization.jsonObject(with: encoded) as? [[String: String]] ==
         [["name": "Ada Park", "email": "ada@example.org"]])
 }
+
+@Test func recipientPillsPreserveDraftTextAndDeleteOnlyTheirOwnAddress() throws {
+    let text = #""Lane, Kim" <kim@example.org>; zoe@example.org, unfinished"#
+    let line = RecipientLine(text)
+    #expect(line.pills.map(\.address.email) == ["kim@example.org", "zoe@example.org"])
+    #expect(line.prefix + line.entry == text)
+    #expect(line.entry == "unfinished")
+    var edited = text
+    edited.removeSubrange(try #require(line.pills.first).range)
+    #expect(edited == "zoe@example.org, unfinished")
+    let remaining = RecipientLine(edited)
+    edited.removeSubrange(try #require(remaining.pills.last).range)
+    #expect(edited == "unfinished")
+    #expect(RecipientLine("incomplete, more").pills.isEmpty)
+    for partial in ["\"Lane, K", "Zoë <zo"] {
+        let value = "ada@example.org, " + partial
+        let line = RecipientLine(value)
+        #expect(line.pills.map(\.address.email) == ["ada@example.org"])
+        #expect(line.entry == partial)
+        #expect(throws: MailroomError.invalidCall) { try Address.list(value) }
+    }
+}

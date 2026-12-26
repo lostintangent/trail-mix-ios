@@ -1,3 +1,4 @@
+import CoreImage
 import XCTest
 
 @MainActor
@@ -199,8 +200,23 @@ final class MailboxUITests: XCTestCase {
         let app = try await openDemo()
         let menu = app.buttons["Mailboxes"].firstMatch
         menu.tap()
+        capture("Mailbox folders")
+        app.buttons["Junk"].firstMatch.tap()
+        let junk = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'conversation.'")).firstMatch
+        XCTAssertTrue(junk.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["All Accounts"].firstMatch.exists)
+        capture("All Junk")
+        junk.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Move to Inbox"].firstMatch.waitForExistence(timeout: 4))
+        capture("Junk actions")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        menu.tap()
         app.buttons["Work"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Work"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No Messages"].firstMatch.waitForExistence(timeout: 8))
+        capture("Work Junk")
+        menu.tap()
+        app.buttons["Inbox"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         capture("One account")
         menu.tap()
@@ -381,7 +397,21 @@ final class MailboxUITests: XCTestCase {
         let load = app.buttons["Load Remote Images"].firstMatch
         XCTAssertTrue(load.waitForExistence(timeout: 12))
         XCTAssertTrue(app.webViews.staticTexts["This week: what QUIC changed"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.webViews.staticTexts["SYSTEMS, EVERY FRIDAY"].firstMatch.exists)
+        // The placeholder and SVG share the same alt text and size. Verify the
+        // cream paper changes to navy even when WebKit hides the SVG's text.
+        let banner = app.webViews.images["Kernel Weekly"].firstMatch
+        func showsMasthead() -> Bool {
+            guard banner.exists, app.frame.intersects(banner.frame),
+                  let image = CIImage(image: banner.screenshot().image) else {
+                return app.webViews.staticTexts["SYSTEMS, EVERY FRIDAY"].firstMatch.exists
+            }
+            let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
+            var rgba = [UInt8](repeating: 0, count: 4)
+            CIContext().render(average, toBitmap: &rgba, rowBytes: 4, bounds: average.extent,
+                               format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return rgba[0] < 128 && rgba[2] > rgba[0]
+        }
+        XCTAssertFalse(showsMasthead())
         let protection = app.staticTexts["1 tracker blocked"].firstMatch
         XCTAssertTrue(protection.waitForExistence(timeout: 4))
         let leave = app.buttons["Unsubscribe"].firstMatch
@@ -389,9 +419,9 @@ final class MailboxUITests: XCTestCase {
         capture("Remote images blocked")
         load.tap()
         XCTAssertTrue(load.waitForNonExistence(timeout: 6))
-        let masthead = app.webViews.staticTexts["SYSTEMS, EVERY FRIDAY"].firstMatch
-        XCTAssertTrue(masthead.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.frame.intersects(masthead.frame))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !showsMasthead() && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertTrue(showsMasthead())
         XCTAssertTrue(protection.exists)
         capture("Newsletter")
         leave.tap()
@@ -429,6 +459,10 @@ final class MailboxUITests: XCTestCase {
         return menu
     }
 
+    private func pill(_ email: String, in app: XCUIApplication, field: String = "To") -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND value == %@", "recipientPill." + field, email)).firstMatch
+    }
+
     private func pickPerson(_ name: String, email: String, in field: XCUIElement, app: XCUIApplication) {
         field.tap()
         field.typeText(name)
@@ -437,7 +471,7 @@ final class MailboxUITests: XCTestCase {
         capture("Complete " + name)
         choice.tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
-        XCTAssertTrue((field.value as? String)?.contains(email) == true)
+        XCTAssertTrue(pill(email, in: app, field: field.label).exists)
     }
 
     func testRecipientListScrollsAboveKeyboard() async throws {
@@ -463,7 +497,7 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(list.frame.contains(CGPoint(x: last.frame.midX, y: last.frame.midY)))
         last.tap()
         XCTAssertTrue(choices.firstMatch.waitForNonExistence(timeout: 4))
-        XCTAssertTrue((to.value as? String)?.contains("hana@example.org") == true)
+        XCTAssertTrue(pill("hana@example.org", in: app).exists)
     }
 
     func testCompleteRecipients() async throws {
@@ -475,46 +509,93 @@ final class MailboxUITests: XCTestCase {
         app.buttons["Add Cc"].firstMatch.tap()
         let cc = app.descendants(matching: .any)["recipient.Cc"].firstMatch
         pickPerson("priya", email: "priya@example.com", in: cc, app: app)
-        XCTAssertTrue((to.value as? String)?.contains("ada@example.com") == true)
+        XCTAssertTrue(pill("ada@example.com", in: app).exists)
         capture("Completed recipients")
     }
 
     func testReturnCompletesThenAdvancesThroughTheVisibleFields() async throws {
         let app = try await openDemo()
         app.buttons["Compose"].firstMatch.tap()
-        let to = app.textFields["recipient.To"].firstMatch
+        let to = app.descendants(matching: .any)["recipient.To"].firstMatch
         let subject = app.textFields["subjectField"].firstMatch
         let choice = app.buttons["recipientSuggestion"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        // typeText simulates a hardware keyboard and hides the one we're testing.
+        func type(_ letters: String) {
+            for letter in letters {
+                keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
+            }
+        }
+        func next() {
+            XCTAssertTrue(keyboard.exists)
+            keyboard.buttons.matching(NSPredicate(format: "label ==[c] 'Next'")).firstMatch.tap()
+            XCTAssertTrue(keyboard.exists)
+        }
         XCTAssertTrue(to.waitForExistence(timeout: 5))
         to.tap()
-        to.typeText("ada")
+        type("ada")
         XCTAssertTrue(choice.waitForExistence(timeout: 6))
-        app.typeText("\n")
+        next()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
-        XCTAssertTrue((to.value as? String)?.contains("ada@example.com") == true)
-        app.typeText("\n")
-        app.typeText("Trail notes")
-        XCTAssertEqual(subject.value as? String, "Trail notes")
+        capture("Completed To")
+        XCTAssertTrue(pill("ada@example.com", in: app).exists)
+        next()
+        type("Map")
+        XCTAssertEqual(subject.value as? String, "Map")
 
         app.buttons["Add Cc"].firstMatch.tap()
-        let cc = app.textFields["recipient.Cc"].firstMatch
+        let cc = app.descendants(matching: .any)["recipient.Cc"].firstMatch
         XCTAssertTrue(cc.waitForExistence(timeout: 4))
         to.tap()
-        app.typeText("\n")
-        app.typeText("priya")
+        next()
+        type("priya")
         XCTAssertTrue(choice.waitForExistence(timeout: 6))
-        app.typeText("\n")
+        next()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
-        XCTAssertTrue((cc.value as? String)?.contains("priya@example.com") == true)
-        app.typeText("\n")
-        app.typeText("\n")
-        app.typeText("First line\nSecond line")
-        XCTAssertEqual(app.textViews["messageBody"].value as? String, "First line\nSecond line")
-        XCTAssertEqual(subject.value as? String, "Trail notes")
+        XCTAssertTrue(pill("priya@example.com", in: app, field: "Cc").exists)
+        next()
+        next()
+        type("Hi")
+        keyboard.buttons.matching(NSPredicate(format: "label ==[c] 'Return'")).firstMatch.tap()
+        type("A")
+        XCTAssertEqual(app.textViews["messageBody"].value as? String, "Hi\nA")
+        XCTAssertEqual(subject.value as? String, "Map")
         for field in [to, cc] {
-            XCTAssertFalse(try XCTUnwrap(field.value as? String).contains(where: \.isNewline))
+            XCTAssertEqual(field.value as? String ?? "", "")
         }
         capture("Return to message")
+    }
+
+    func testRemovingRecipientsKeepsTheOtherPillsAndDraft() async throws {
+        let app = try await openDemo()
+        app.buttons["Compose"].firstMatch.tap()
+        let to = app.textFields["recipient.To"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        pickPerson("ada", email: "ada@example.com", in: to, app: app)
+        pickPerson("priya", email: "priya@example.com", in: to, app: app)
+        let ada = pill("ada@example.com", in: app)
+        let priya = pill("priya@example.com", in: app)
+        capture("Two recipients")
+        pickPerson("kwa", email: "kwame@example.net", in: to, app: app)
+        let kwame = pill("kwame@example.net", in: app)
+        XCTAssertTrue(kwame.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        capture("More recipients")
+        kwame.tap()
+        XCTAssertFalse(kwame.exists)
+        ada.tap()
+        XCTAssertFalse(ada.exists)
+        XCTAssertTrue(priya.exists)
+        app.terminate()
+        app.launch()
+        mailboxesWithOneDraft(app).tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'priya@example.com'")).firstMatch.tap()
+        XCTAssertTrue(priya.waitForExistence(timeout: 5))
+        XCTAssertFalse(ada.exists)
+        to.tap()
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(priya.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["sendMessage"].firstMatch.isEnabled)
     }
 
     func testCompleteReplyRecipient() async throws {
@@ -531,9 +612,8 @@ final class MailboxUITests: XCTestCase {
         let match = app.buttons["recipientSuggestion"].firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 6))
         match.tap()
-        let result = try XCTUnwrap(to.value as? String)
-        XCTAssertTrue(result.contains(original))
-        XCTAssertTrue(result.contains("kwame@example.net"))
+        XCTAssertTrue(pill(original, in: app).exists)
+        XCTAssertTrue(pill("kwame@example.net", in: app).exists)
         capture("Completed reply")
     }
 

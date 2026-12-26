@@ -3,6 +3,46 @@ import Mailroom
 import SwiftData
 import SwiftUI
 
+private struct RecipientPills: View {
+    let title: String
+    let recipients: [RecipientLine.Pill]
+    @Binding var text: String
+
+    var body: some View {
+        let pills = HStack(spacing: 4) {
+            ForEach(recipients, id: \.range.lowerBound) { pill in
+                Button {
+                    text.removeSubrange(pill.range)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(pill.address.displayName)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.9)
+                            .truncationMode(.middle)
+                        Image(systemName: "xmark").font(.caption2.bold())
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.tint.opacity(0.13), in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .accessibilityLabel("Remove \(pill.address.displayName)")
+                .accessibilityValue(pill.address.email)
+                .accessibilityIdentifier("recipientPill." + title)
+            }
+        }
+        if recipients.count <= 2 {
+            pills
+        } else {
+            ScrollView(.horizontal) { pills }
+                .scrollIndicators(.hidden)
+                .defaultScrollAnchor(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct Composer: View {
     let draft: Draft
     let mailbox: Mailbox
@@ -53,6 +93,7 @@ struct Composer: View {
                             showsCopies = true
                             focus = .cc
                         }
+                        .fixedSize()
                         .accessibilityLabel("Add Cc")
                     }
                 }
@@ -117,28 +158,30 @@ struct Composer: View {
     }
 
     private func recipients(_ title: String, in field: Field, text: Binding<String>) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.secondary)
-            TextField(title, text: text, prompt: Text(""))
-                .focused($focus, equals: field)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("recipient." + title)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.next)
-                .onSubmit {
-                    if let completion, let first = completion.people.first, !mailbox.expired {
-                        pick(first.address, from: completion, in: text)
-                        focus = field
-                    } else {
-                        focus = field == .to && showsCopies ? .cc : .subject
-                    }
+        let line = RecipientLine(text.wrappedValue)
+        return HStack(spacing: 6) {
+            Text(title).foregroundStyle(.secondary).fixedSize()
+            if !line.pills.isEmpty {
+                RecipientPills(title: title, recipients: line.pills, text: text)
+                    .layoutPriority(1)
+            }
+            ComposeField(title: title, text: text, deleteRecipient: {
+                if let last = RecipientLine(text.wrappedValue).pills.last {
+                    text.wrappedValue.removeSubrange(last.range)
                 }
-                .onChange(of: text.wrappedValue) { previous, text in
-                    if focus == field { completion = RecipientCompletion(text, replacing: previous) }
+            }) {
+                if let completion, let first = completion.people.first, !mailbox.expired {
+                    pick(first.address, from: completion, in: text)
+                } else {
+                    focus = field == .to && showsCopies ? .cc : .subject
                 }
+            }
+            .frame(minWidth: 48, maxWidth: .infinity)
+            .focused($focus, equals: field)
+            .accessibilityIdentifier("recipient." + title)
+            .onChange(of: text.wrappedValue) { previous, text in
+                if focus == field { completion = RecipientCompletion(text, replacing: previous) }
+            }
         }
         .frame(minHeight: 46)
     }
@@ -162,12 +205,9 @@ struct Composer: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Subject", text: binding(\.subject))
+            ComposeField(title: "Subject", text: binding(\.subject)) { focus = .message }
                 .focused($focus, equals: .subject)
-                .submitLabel(.next)
-                .onSubmit { focus = .message }
                 .accessibilityIdentifier("subjectField")
-                .font(.headline)
                 .padding(.vertical, 13)
             Divider()
             if let issue = issue ?? draft.problem {
