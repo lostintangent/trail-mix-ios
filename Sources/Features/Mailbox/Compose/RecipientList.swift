@@ -6,7 +6,7 @@ struct RecipientList: View {
     let mailbox: Mailbox
     let completion: RecipientCompletion
     let pick: (Address) -> Void
-    @State private var people: [Person] = []
+    private var people: [Person] { completion.people }
     @State private var listHeight: CGFloat = 264
 
     var body: some View {
@@ -54,7 +54,7 @@ struct RecipientList: View {
                 try await Task.sleep(for: .milliseconds(120))
                 let matches = try await mailbox.client.people(completion.query)
                 try Task.checkCancellation()
-                people = completion.suggestions(from: matches)
+                completion.people = completion.suggestions(from: matches)
             } catch {
                 if !Task.isCancelled && isSessionFailure(error) { mailbox.expire() }
             }

@@ -18,7 +18,7 @@ struct Composer: View {
     @State private var issue: String?
     @State private var confirmBlankSubject = false
 
-    private enum Field { case to, cc, message }
+    private enum Field { case to, cc, subject, message }
 
     var body: some View {
         NavigationStack {
@@ -119,7 +119,7 @@ struct Composer: View {
     private func recipients(_ title: String, in field: Field, text: Binding<String>) -> some View {
         HStack {
             Text(title).foregroundStyle(.secondary)
-            TextField(title, text: text, prompt: Text(""), axis: .vertical)
+            TextField(title, text: text, prompt: Text(""))
                 .focused($focus, equals: field)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("recipient." + title)
@@ -127,7 +127,15 @@ struct Composer: View {
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .lineLimit(1...3)
+                .submitLabel(.next)
+                .onSubmit {
+                    if let completion, let first = completion.people.first, !mailbox.expired {
+                        pick(first.address, from: completion, in: text)
+                        focus = field
+                    } else {
+                        focus = field == .to && showsCopies ? .cc : .subject
+                    }
+                }
                 .onChange(of: text.wrappedValue) { previous, text in
                     if focus == field { completion = RecipientCompletion(text, replacing: previous) }
                 }
@@ -135,25 +143,31 @@ struct Composer: View {
         .frame(minHeight: 46)
     }
 
+    private func pick(_ person: Address, from completion: RecipientCompletion, in text: Binding<String>) {
+        guard completion === self.completion else { return }
+        self.completion = nil
+        text.wrappedValue = completion.picking(person)
+    }
+
     @ViewBuilder
     private func suggestions(for field: Field, text: Binding<String>) -> some View {
         if focus == field, let completion, !mailbox.expired {
             RecipientList(mailbox: mailbox, completion: completion) { person in
-                guard completion == self.completion else { return }
-                self.completion = nil
-                text.wrappedValue = completion.picking(person)
+                pick(person, from: completion, in: text)
             }
-            .id(completion)
+            .id(completion.id)
             .padding(.vertical, 6)
         }
     }
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Subject", text: binding(\.subject), axis: .vertical)
+            TextField("Subject", text: binding(\.subject))
+                .focused($focus, equals: .subject)
+                .submitLabel(.next)
+                .onSubmit { focus = .message }
                 .accessibilityIdentifier("subjectField")
                 .font(.headline)
-                .lineLimit(1...2)
                 .padding(.vertical, 13)
             Divider()
             if let issue = issue ?? draft.problem {

@@ -479,6 +479,44 @@ final class MailboxUITests: XCTestCase {
         capture("Completed recipients")
     }
 
+    func testReturnCompletesThenAdvancesThroughTheVisibleFields() async throws {
+        let app = try await openDemo()
+        app.buttons["Compose"].firstMatch.tap()
+        let to = app.textFields["recipient.To"].firstMatch
+        let subject = app.textFields["subjectField"].firstMatch
+        let choice = app.buttons["recipientSuggestion"].firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        to.tap()
+        to.typeText("ada")
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        app.typeText("\n")
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
+        XCTAssertTrue((to.value as? String)?.contains("ada@example.com") == true)
+        app.typeText("\n")
+        app.typeText("Trail notes")
+        XCTAssertEqual(subject.value as? String, "Trail notes")
+
+        app.buttons["Add Cc"].firstMatch.tap()
+        let cc = app.textFields["recipient.Cc"].firstMatch
+        XCTAssertTrue(cc.waitForExistence(timeout: 4))
+        to.tap()
+        app.typeText("\n")
+        app.typeText("priya")
+        XCTAssertTrue(choice.waitForExistence(timeout: 6))
+        app.typeText("\n")
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 4))
+        XCTAssertTrue((cc.value as? String)?.contains("priya@example.com") == true)
+        app.typeText("\n")
+        app.typeText("\n")
+        app.typeText("First line\nSecond line")
+        XCTAssertEqual(app.textViews["messageBody"].value as? String, "First line\nSecond line")
+        XCTAssertEqual(subject.value as? String, "Trail notes")
+        for field in [to, cc] {
+            XCTAssertFalse(try XCTUnwrap(field.value as? String).contains(where: \.isNewline))
+        }
+        capture("Return to message")
+    }
+
     func testCompleteReplyRecipient() async throws {
         let app = try await openDemo()
         app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.tap()

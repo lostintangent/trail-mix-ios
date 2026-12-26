@@ -1,15 +1,18 @@
 import Foundation
 import Mailroom
+import Observation
 
 /// The unfinished address at the caret. Other addresses, including invalid ones, stay editable.
-struct RecipientCompletion: Hashable {
+@Observable
+final class RecipientCompletion: Identifiable {
     let query: String
+    var people: [Person] = []
     private let before: String
     private let after: String
     private let existing: Set<String>
 
     /// Locate the edit without writing a selection back into the field during fast typing.
-    init?(_ text: String, replacing previous: String) {
+    convenience init?(_ text: String, replacing previous: String) {
         let unchanged = zip(text.reversed(), previous.reversed()).prefix { $0 == $1 }.count
         self.init(text, at: text.index(text.endIndex, offsetBy: -unchanged))
     }
