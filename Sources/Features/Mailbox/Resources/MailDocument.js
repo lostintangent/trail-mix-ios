@@ -13,7 +13,7 @@ const mail = WebReader.sanitizeMail(html, {
     paper: WebReader.parseHex(paper), ink: WebReader.parseHex(ink), lightInk: WebReader.parseHex(lightInk)
 });
 const dark = darkMode && !lightPaper && mail.paper !== 'light';
-const page = WebReader.frameDocument({html: mail.html, sources: []}, {
+const page = WebReader.frameDocument(mail, {
     colorScheme: dark ? 'dark' : 'light', paper: dark ? paper : '#fff',
     ink: dark ? ink : lightInk, lightInk, link: dark ? '#80bfff' : '#165bc2', lightLink: '#165bc2',
     font: '-apple-system-body', monospace: 'ui-monospace', quotes: 'shown'
@@ -24,26 +24,9 @@ window.showMail = () => {
     const frame = document.querySelector('iframe');
     const doc = frame.contentDocument;
     doc.open();
-    // The web frame normally names the proxy's HTTPS paths. Native images never use HTTP.
-    doc.write(page.start.replace('img-src data:;', 'img-src data: cid:;') + page.rest);
+    doc.write(page.start + page.rest);
     doc.close();
     const root = doc.documentElement;
-    // Reflow desktop tables before scaling the entire message. Keep mobile media queries.
-    const base = doc.styleSheets[0];
-    base.insertRule(':where(table:not([cellspacing])){border-spacing:0}');
-    base.insertRule(':where(table:not([cellpadding]) > :is(thead,tbody,tfoot) > tr > :is(td,th)){padding:0}');
-    for (const table of doc.querySelectorAll('table')) {
-        const width = table.style.width || table.getAttribute('width');
-        if (/^\d+(px)?$/.test(width)) {
-            table.style.width = `min(100%, ${parseInt(width)}px)`;
-        }
-    }
-    for (const cell of doc.querySelectorAll('td[style],th[style]')) {
-        for (const edge of ['paddingLeft', 'paddingRight']) {
-            const inset = cell.style[edge];
-            if (inset.endsWith('px')) cell.style[edge] = `min(${inset}, 4vw)`;
-        }
-    }
 
     // As on the web, stop shrinking at half size and let the reader pan the remainder.
     const box = document.body;

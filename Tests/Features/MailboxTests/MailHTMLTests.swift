@@ -27,12 +27,12 @@ private func inspect(_ view: WKWebView, _ probe: String) async throws -> Any? {
 @Test func digestKeepsRoomForTextAlongsideIconsAndThumbnails() async throws {
     let url = try #require(Bundle.module.url(forResource: "Digest", withExtension: "html"))
     let html = try String(contentsOf: url, encoding: .utf8)
-    for width in [322, 280, 600] {
+    for width in [322, 280, 390, 600] {
         let (view, blocked) = try await message(html, width: width)
         #expect(blocked)
         let result = try await inspect(view, """
             return {natural: doc.documentElement.scrollWidth, name: rect('strong').height,
-                    title: rect('h3').width, heading: rect('h2').width,
+                    title: rect('h3').width, heading: rect('h2').width, height: rect('h2').height,
                     photo: doc.images[2].getBoundingClientRect().width,
                     gap: doc.images[2].getBoundingClientRect().left - rect('h3').right};
             """)
@@ -41,6 +41,7 @@ private func inspect(_ view: WKWebView, _ probe: String) async throws -> Any? {
         #expect(try #require(sizes["name"]) < 44)
         #expect(try #require(sizes["title"]) > Double(width) * 0.55)
         #expect(try #require(sizes["heading"]) >= Double(width) * 0.8)
+        #expect(try #require(sizes["height"]) < 48)
         #expect(try #require(sizes["photo"]) == 84)
         #expect(try #require(sizes["gap"]) >= 0)
     }
@@ -92,6 +93,30 @@ private func inspect(_ view: WKWebView, _ probe: String) async throws -> Any? {
         #expect(sizes[2] == Double(width))
         #expect(sizes[3] == Double(width))
     }
+}
+
+@Test func frameAllowsOnlyImageHandlesNamedForThisMessage() async throws {
+    var requested: [String] = []
+    let (view, _) = try await message(#"<img src="cid:logo"><img src="https://example.org/held.png">"#) { source in
+        requested.append(source)
+        return try MailImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>"#.utf8),
+                             type: "image/svg+xml")
+    }
+    let result = try await inspect(view, """
+        await Promise.allSettled(Array.from(doc.images, img => img.decode()));
+        const policy = doc.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+        const denied = ['cid://mail/1', 'cid://mail/0/more', 'cid://other/0', 'cid:logo@example.com'];
+        const results = await Promise.allSettled(denied.map(src => {
+            const img = doc.createElement('img');
+            img.src = src;
+            doc.body.append(img);
+            return img.decode();
+        }));
+        return policy.includes('; img-src data: cid://mail/0;') && doc.images[0].naturalWidth === 20 &&
+            results.every(item => item.status === 'rejected');
+        """)
+    #expect(result as? Bool == true)
+    #expect(requested == ["cid:logo"])
 }
 
 @Test func trackerAddressesNeverReachTheImageLoaderEvenWhenRepeated() async throws {
@@ -171,13 +196,16 @@ func webReaderCorpus() async throws {
                     if !source.hasPrefix("cid:") { remote.append(source) }
                     return nil
                 }
-                let safe = try await inspect(view, """
+                let safe = try await inspect(view, #"""
                     await Promise.allSettled(Array.from(doc.images, img => img.decode()));
-                    return !doc.querySelector('script, form, iframe, object, embed, [onload], [onerror]') &&
-                        Array.from(doc.images).every(el => !el.src || /^(cid:|data:)/.test(el.src)) &&
-                        doc.querySelector('meta[http-equiv="Content-Security-Policy"]').content
-                            .includes("default-src 'none'; img-src data: cid:;");
-                    """)
+                    const policy = doc.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+                    const images = policy.split('; ').find(rule => rule.startsWith('img-src '));
+                    return policy.startsWith("default-src 'none'; ") &&
+                        /^img-src data:( cid:\/\/mail\/[0-9]+)*$/.test(images) &&
+                        !doc.querySelector('script, form, iframe, object, embed, [onload], [onerror]') &&
+                        Array.from(doc.images).every(el => !el.src || el.src.startsWith('data:') ||
+                            images.split(' ').includes(el.src));
+                    """#)
                 #expect(safe as? Bool == true, "\(file.lastPathComponent)")
                 if !allowed { #expect(remote.isEmpty, "\(file.lastPathComponent)") }
                 if kind == "trackers" {
