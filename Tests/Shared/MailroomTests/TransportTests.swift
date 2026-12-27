@@ -27,17 +27,12 @@ private let origin = URL(string: "https://mail.example")!
     #expect(args[3] as? Bool == true)
 }
 
-@Test func demoSessionsShareNeitherCookiesNorCache() throws {
-    let one = Transport(origin: origin, visitor: true)
-    let two = Transport(origin: origin, visitor: true)
-    #expect(one.session.configuration.urlCache == nil)
-    #expect(one.session.configuration.urlCredentialStorage == nil)
-    let cookie = try #require(HTTPCookie(properties: [
-        .name: "__Host-visitor", .value: "test", .domain: "mail.example", .path: "/", .secure: "TRUE"
-    ]))
-    one.session.configuration.httpCookieStorage?.setCookie(cookie)
-    #expect(one.hasVisitorCookie)
-    #expect(!two.hasVisitorCookie)
+@Test func mailroomRequestsUseNeitherCookiesNorSharedStorage() {
+    let configuration = Transport(origin: origin).session.configuration
+    #expect(configuration.httpCookieStorage == nil)
+    #expect(!configuration.httpShouldSetCookies)
+    #expect(configuration.urlCache == nil)
+    #expect(configuration.urlCredentialStorage == nil)
 }
 
 @Test func onlyTransientFailuresGetABackoff() throws {

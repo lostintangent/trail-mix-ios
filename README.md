@@ -44,5 +44,3 @@ TRAIL_MIX_READER=/path/to/trail-mix swift test --filter webReaderCorpus
 The Swift package uses Trail Mix’s [native API](https://github.com/lostintangent/trail-mix/blob/main/src/features/mailroom/client/contract.ts). Regular package tests run offline. UI tests that open mail require a clean local demo server on port 5732 with the seeded stories. They change only simulated mail.
 
 With a separate Trail Mix development server running on localhost and `DEMO_MAILBOX` enabled, run `TRAIL_MIX_DEMO=5732 swift test` with its port. Both accounts must use the demo provider. The tests verify forwarding with and without a PDF, repeat a save and a Send, undo twice, then check a separate simulated delivery to the same account. They restore the test message from Trash and Junk.
-
-For a single check on the rate-limited public demo, use `TRAIL_MIX_DEMO=public swift test --filter readsMailAndReplays`. It opens a new visitor session, exercises the Outbox and cancels the send. No mail leaves the demo.

@@ -7,8 +7,7 @@ import Testing
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func openingReadsOnceEvenIfTheUnreadFilterHidesTheSelection() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let origin = try #require(URL(string: "http://localhost:\(port)"))
-    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let client = try await MailroomClient(localDemoPort: port)
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -36,7 +35,7 @@ func openingReadsOnceEvenIfTheUnreadFilterHidesTheSelection() async throws {
     mailbox.scope = MailScope(folder: .sent)
     await work.value
     #expect(mailbox.failure == nil)
-    let saved = try #require(cache.page(origin: origin, member: client.cache))
+    let saved = try #require(cache.page(origin: client.origin, member: client.cache))
     #expect(saved.rows.first { $0.id == item.id }?.isUnread == false)
     mailbox.scope = MailScope()
     #expect(mailbox.items.first { $0.id == item.id }?.isUnread == false)
@@ -54,8 +53,7 @@ func openingReadsOnceEvenIfTheUnreadFilterHidesTheSelection() async throws {
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func immediateUndoAndRapidFlagChangesSurviveAnOverlappingRefresh() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let origin = try #require(URL(string: "http://localhost:\(port)"))
-    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let client = try await MailroomClient(localDemoPort: port)
     let mailbox = Mailbox(client: client)
     await mailbox.refresh()
     let picked = mailbox.items.first { item in
@@ -92,8 +90,7 @@ func immediateUndoAndRapidFlagChangesSurviveAnOverlappingRefresh() async throws 
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let origin = try #require(URL(string: "http://localhost:\(port)"))
-    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let client = try await MailroomClient(localDemoPort: port)
     let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -102,7 +99,7 @@ func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage()
     await mailbox.refresh()
     let total = try #require(mailbox.inboxUnread)
     #expect(total > 0)
-    let saved = try #require(cache.page(origin: origin, member: client.cache))
+    let saved = try #require(cache.page(origin: client.origin, member: client.cache))
     #expect(Mailbox(client: client, page: saved).inboxUnread == nil)
     mailbox.scope = MailScope(account: mailbox.accounts.first?.id, folder: .sent)
     await mailbox.refresh()
@@ -128,7 +125,7 @@ func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage()
     mailbox.settle(trash)
     mailbox.scope = MailScope()
     #expect(mailbox.items.map(\.id) == Array(ids.dropFirst()))
-    #expect(cache.page(origin: origin, member: client.cache)?.rows.map(\.id) == Array(ids.dropFirst()))
+    #expect(cache.page(origin: client.origin, member: client.cache)?.rows.map(\.id) == Array(ids.dropFirst()))
     trash.undoRequested = true
     mailbox.store.begin(trash)
     mailbox.settle(trash)
@@ -140,6 +137,6 @@ func returningToInboxImmediatelyProjectsPendingAndSettledMovesOverTheSavedPage()
     mailbox.scope = MailScope(folder: .archive)
     mailbox.scope = MailScope()
     #expect(mailbox.items.isEmpty)
-    #expect(cache.page(origin: origin, member: client.cache) == nil)
+    #expect(cache.page(origin: client.origin, member: client.cache) == nil)
 }
 #endif

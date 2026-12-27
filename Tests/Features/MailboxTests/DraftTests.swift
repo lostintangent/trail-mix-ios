@@ -90,8 +90,7 @@ import Testing
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func discardingASavedDraftSurvivesRelaunchAndMovesOnlyThatReference() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let origin = try #require(URL(string: "http://localhost:\(port)"))
-    let client = try await MailroomClient(testOrigin: origin, visitor: false)
+    let client = try await MailroomClient(localDemoPort: port)
     let mailbox = Mailbox(client: client)
     await mailbox.refresh()
     let account = try #require(mailbox.accounts.first)
@@ -99,13 +98,13 @@ func discardingASavedDraftSurvivesRelaunchAndMovesOnlyThatReference() async thro
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let config = ModelConfiguration(url: directory.appending(path: "Drafts.store"), cloudKitDatabase: .none)
-    let scope = Draft.matching(origin: origin.absoluteString, cache: client.cache)
+    let scope = Draft.matching(origin: client.origin.absoluteString, cache: client.cache)
     let subject = "Discard \(UUID().uuidString)"
     let ref: MessageRef
     do {
         let store = try ModelContainer(for: Draft.self, configurations: config)
         let context = ModelContext(store)
-        let draft = Draft(origin: origin.absoluteString, cache: client.cache, account: account.id)
+        let draft = Draft(origin: client.origin.absoluteString, cache: client.cache, account: account.id)
         draft.subject = subject
         draft.markdown = "Keep this until the move succeeds."
         try draft.save(in: context)

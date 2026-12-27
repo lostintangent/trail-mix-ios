@@ -5,25 +5,22 @@ public struct MailroomClient: Sendable {
     public var origin: URL { transport.origin }
     public let cache: String
     private let transport: Transport
-    private let visitor: Bool
     private let access: AccessGrant?
 
     private struct Device: Decodable {
         let cache: String
-        let visitor: Bool?
     }
 
     init(resuming access: AccessGrant, cache: String) {
         self.access = access
         self.cache = cache
-        visitor = false
         transport = access.service.transport
     }
 
     init(personal access: AccessGrant) async throws {
         let transport = access.service.transport
         let device: Device = try await transport.answer(transport.request("thisDevice"), access: access)
-        guard !device.cache.isEmpty, device.visitor == nil else { throw MailroomError.invalidResponse }
+        guard !device.cache.isEmpty else { throw MailroomError.invalidResponse }
         self.init(resuming: access, cache: device.cache)
     }
 
@@ -33,16 +30,14 @@ public struct MailroomClient: Sendable {
     }
 
     #if DEBUG
-    init(testOrigin origin: URL, visitor: Bool) async throws {
+    /// Only the isolated loopback provider may be used for connected tests.
+    init(localDemoPort port: UInt16) async throws {
         access = nil
-        self.visitor = visitor
-        let transport = Transport(origin: origin, visitor: visitor)
+        let origin = URL(string: "http://localhost:\(port)")!
+        let transport = Transport(origin: origin)
         self.transport = transport
-
-        // Two first requests without a cookie would create two separate visitor mailboxes.
         let device: Device = try await transport.answer(transport.request("thisDevice"))
         guard !device.cache.isEmpty else { throw MailroomError.invalidResponse }
-        guard (device.visitor == true) == visitor else { throw MailroomError.notDemo }
         cache = device.cache
         let accounts = try await accounts()
         guard !accounts.isEmpty, accounts.allSatisfy({ $0.provider == "demo" }) else {
@@ -51,15 +46,8 @@ public struct MailroomClient: Sendable {
     }
     #endif
 
-    private func checkVisitor() throws {
-        #if DEBUG
-        guard !visitor || transport.hasVisitorCookie else { throw MailroomError.sessionChanged }
-        #endif
-    }
-
     private func query<Result: Decodable, each Value: Encodable>(_ name: String, _ args: repeat each Value) async throws -> Result {
-        try checkVisitor()
-        return try await transport.answer(transport.request(name, repeat each args), access: access)
+        try await transport.answer(transport.request(name, repeat each args), access: access)
     }
 
     private func command<Result: Decodable, each Value: Encodable>(_ name: String, _ args: repeat each Value) async throws -> Result {
@@ -67,12 +55,10 @@ public struct MailroomClient: Sendable {
         return try await query(name, repeat each args)
     }
 
-    /// Check before resuming a saved operation. A new visitor or an erase means a different mailbox.
+    /// An erase or a different member means a different Mailroom.
     public func verifyIdentity() async throws {
         let current: Device = try await query("thisDevice")
-        guard current.cache == cache, (current.visitor == true) == visitor else {
-            throw MailroomError.sessionChanged
-        }
+        guard current.cache == cache else { throw MailroomError.sessionChanged }
     }
 
     public func updates() async throws -> AsyncThrowingStream<MailroomUpdate, Error> {
@@ -169,8 +155,7 @@ public struct MailroomClient: Sendable {
 
     /// WebKit never receives a cookie or bearer. The deployment fetches approved images.
     public func image(_ remote: URL) async throws -> MailImage {
-        try checkVisitor()
-        return try await transport.image(at: Self.imageURL(for: remote, origin: origin), access: access)
+        try await transport.image(at: Self.imageURL(for: remote, origin: origin), access: access)
     }
 
     static func imageURL(for remote: URL, origin: URL) throws -> URL {
@@ -186,7 +171,6 @@ public struct MailroomClient: Sendable {
 
     public func avatar(_ key: String) async throws -> Data {
         guard key.wholeMatch(of: /^[0-9a-f]{64}$/) != nil else { throw MailroomError.invalidCall }
-        try checkVisitor()
         return try await transport.bytes(at: origin.appending(path: "avatars").appending(path: key), access: access)
     }
 

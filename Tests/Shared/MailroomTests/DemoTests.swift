@@ -3,26 +3,10 @@ import Testing
 @testable import Mailroom
 
 #if DEBUG
-private extension MailroomClient {
-    static func demo() async throws -> Self {
-        try await Self(testOrigin: URL(string: "https://trail-mix-demo.lostintangent.workers.dev")!, visitor: true)
-    }
-
-    static func localDemo(port: UInt16) async throws -> Self {
-        try await Self(testOrigin: URL(string: "http://localhost:\(port)")!, visitor: false)
-    }
-}
-
-/// Only a loopback port or the fixed public demo is accepted. The client checks both providers first.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] != nil))
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {
-    let target = try #require(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"])
-    let client: MailroomClient
-    if target == "public" {
-        client = try await .demo()
-    } else {
-        client = try await .localDemo(port: #require(UInt16(target)))
-    }
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let client = try await MailroomClient(localDemoPort: port)
 
     try await client.verifyIdentity()
     let accounts = try await client.accounts()
@@ -70,9 +54,7 @@ func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {
     #expect(replayed.id == queued.id)
     #expect(queued.state == .waiting)
     #expect(replayed.sendAt == queued.sendAt)
-    if target != "public" {
-        #expect(abs(queued.sendAt.timeIntervalSince(press.pressedAt) - 10) < 1)
-    }
+    #expect(abs(queued.sendAt.timeIntervalSince(press.pressedAt) - 10) < 1)
     #expect(pending.filter { $0.draft == draft }.count == 1)
     #expect(returned == draft)
     #expect(repeatedUndo == draft)
@@ -96,7 +78,7 @@ private func roundTrip<T: Codable>(_ value: T) throws -> T {
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func oneSimulatedDeliveryCanBeRecoveredFromTrashAndJunkByReference() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let client = try await MailroomClient.localDemo(port: port)
+    let client = try await MailroomClient(localDemoPort: port)
     var changes = try await client.updates().makeAsyncIterator()
     let initial = try await changes.next()
     try #require(initial == .opened)
@@ -149,7 +131,7 @@ func oneSimulatedDeliveryCanBeRecoveredFromTrashAndJunkByReference() async throw
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func forwardingCarriesTheOriginalAndOnlyTheChosenFiles() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
-    let client = try await MailroomClient.localDemo(port: port)
+    let client = try await MailroomClient(localDemoPort: port)
     let results = try await client.search("Invoice for October")
     let row = try #require(results.items.first)
     let messages = try await client.conversation(row.id)
