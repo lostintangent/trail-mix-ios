@@ -531,6 +531,43 @@ final class MailboxUITests: XCTestCase {
         capture("Remembered sender")
     }
 
+    func testSearchInOneAccountsInbox() async throws {
+        let app = try await openDemo()
+        app.buttons["Mailboxes"].firstMatch.tap()
+        app.buttons["Personal"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Personal"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 2) { field.tap() }
+        else { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let inbox = app.buttons["Inbox"].firstMatch
+        let all = app.buttons["All Mail"].firstMatch
+        XCTAssertTrue(inbox.waitForExistence(timeout: 4))
+        XCTAssertTrue(inbox.isSelected)
+        XCTAssertTrue(all.exists)
+        capture("Inbox before typing")
+        all.tap()
+        XCTAssertTrue(all.isSelected)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        field.typeText("trip photos favorite")
+        let photos = app.descendants(matching: .any).matching(identifier: "conversation.Trip photos")
+        XCTAssertTrue(photos.element(boundBy: 1).waitForExistence(timeout: 8))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertEqual(field.value as? String, "trip photos favorite")
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        capture("Archived trips in All Mail")
+        inbox.tap()
+        XCTAssertEqual(field.value as? String, "trip photos favorite")
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(inbox.isSelected)
+        // Only the newest trip is in Personal's Inbox. Older ones are archived.
+        XCTAssertEqual(photos.count, 1)
+        capture("One account Inbox search")
+        XCTAssertFalse(app.staticTexts["Mailbox Search Unavailable"].exists)
+    }
+
     func testSearchSwitchesBetweenSentAndAllMail() async throws {
         let app = try await openDemo()
         let menu = app.buttons["Mailboxes"].firstMatch

@@ -20,6 +20,8 @@ struct Inbox: View {
     @State private var pendingTrash: [InboxItem] = []
     @State private var composer: Draft?
     @State private var showingDrafts = false
+    @State private var searchPresented = false
+    @State private var pendingArea: SearchArea?
 
     init(mailbox: Mailbox, connected: Bool, disconnect: @escaping () -> Void) {
         self.mailbox = mailbox
@@ -40,6 +42,27 @@ struct Inbox: View {
                 mailbox.openConversation(id)
                 column = .detail
             }
+        }
+    }
+
+    // Choosing where to search before typing must leave the current list in place.
+    private var searchArea: Binding<SearchArea> {
+        Binding {
+            pendingArea ?? mailbox.scope.searchArea
+        } set: { area in
+            pendingArea = area
+            if !mailbox.scope.search.isEmpty { mailbox.scope.searchArea = area }
+        }
+    }
+
+    private var searchText: Binding<String> {
+        Binding {
+            mailbox.scope.search
+        } set: { text in
+            var scope = mailbox.scope
+            scope.search = text
+            if !text.isEmpty, let pendingArea { scope.searchArea = pendingArea }
+            mailbox.scope = scope
         }
     }
 
@@ -77,12 +100,13 @@ struct Inbox: View {
             .animation(.snappy, value: mailbox.undoableTrash?.id)
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
-            .searchable(text: connected ? $mailbox.scope.search : .constant(""), placement: .toolbar,
-                        prompt: mailbox.scope.searchArea == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)")
-            .searchScopes($mailbox.scope.searchArea, activation: .onTextEntry) {
+            .searchable(text: connected ? searchText : .constant(""), isPresented: $searchPresented, placement: .toolbar,
+                        prompt: searchArea.wrappedValue == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)")
+            .searchScopes(searchArea, activation: .onSearchPresentation) {
                 Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
                 Text("All Mail").tag(SearchArea.allMail)
             }
+            .onChange(of: searchPresented) { if !searchPresented { pendingArea = nil } }
             .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
             .navigationSubtitle(mailbox.subtitle)
