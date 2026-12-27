@@ -1,6 +1,6 @@
 # Trail Mix
 
-The test mailbox, HTML reader and the test-only [notification fixture](https://github.com/lostintangent/trail-mix/blob/55bea7583ad19b96945ae08ec9dcbb9ac9424a53/tests/push-interop.json) come from [Trail Mix](https://github.com/lostintangent/trail-mix).
+The test mailbox, HTML reader and the test-only [notification fixture](https://github.com/lostintangent/trail-mix/blob/67ef969f91bd72fbc31bb6dd87888394dd66009b/tests/push-interop.json) come from [Trail Mix](https://github.com/lostintangent/trail-mix).
 
 MIT License
 
