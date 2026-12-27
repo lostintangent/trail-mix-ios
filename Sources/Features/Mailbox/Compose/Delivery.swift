@@ -28,8 +28,10 @@ final class Delivery {
                     guard let ref = draft.reference, ref.account == draft.account else { throw MailroomError.invalidCall }
                     _ = try await client.move([ref], to: .trash)
                     guard current() else { return }
-                    try draft.removeFromDevice()
+                    // Keep the replacement preview in place until the updated row arrives.
                     await mailbox.refresh()
+                    guard current() else { return }
+                    try draft.removeFromDevice()
                     return
                 case .save(let save):
                     let again = mailbox.newSaves.remove(save.id) == nil

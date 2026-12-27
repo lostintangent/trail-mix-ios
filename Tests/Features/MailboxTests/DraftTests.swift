@@ -61,6 +61,31 @@ import Testing
     #expect(try sending.operation()?.press != nil)
 }
 
+@Test func discardedReplyReplacesOnlyItsOwnPreviewOnce() throws {
+    let thread = try #require(SampleMailbox.load().threads.first)
+    let previous = try #require(thread.messages.last)
+    let draft = Message(flags: .init(draft: true), account: previous.account, path: "Drafts",
+                        uidValidity: 1, uid: 42, conversation: thread.summary.id, from: previous.from,
+                        to: previous.to, cc: [], subject: "Edited subject", date: previous.date.addingTimeInterval(60),
+                        preview: "Discard this text", avatar: nil)
+    var row = thread.summary
+    row.date = draft.date
+    row.subject = draft.subject
+    row.preview = draft.preview
+    row.count += 1
+    let replacement = ReplyPreview(draft: draft, previous: previous, count: row.count)
+    let displayed = replacement.removing(draft.id, from: row)
+    #expect(displayed.preview == previous.preview)
+    #expect(displayed.subject == previous.subject)
+    #expect(displayed.date == previous.date)
+    #expect(displayed.count == thread.summary.count)
+    #expect(replacement.removing(draft.id, from: displayed).count == displayed.count)
+    #expect(replacement.removing(previous.id, from: row).preview == draft.preview)
+    #expect(row.preview == draft.preview)
+    row.preview = "A newer reply"
+    #expect(replacement.removing(draft.id, from: row).preview == "A newer reply")
+}
+
 #if DEBUG
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func discardingASavedDraftSurvivesRelaunchAndMovesOnlyThatReference() async throws {

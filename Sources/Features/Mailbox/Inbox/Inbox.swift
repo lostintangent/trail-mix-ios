@@ -153,6 +153,12 @@ struct Inbox: View {
         drafts.first { $0.conversation == id }
     }
 
+    private func displayed(_ row: ConversationSummary) -> ConversationSummary {
+        guard let draft = records.first(where: { $0.conversation == row.id && $0.replyPreview != nil }),
+              case .discard = try? draft.operation(), let preview = draft.replyPreview else { return row }
+        return preview.removing(draft.reference, from: row)
+    }
+
     private func compose(_ message: Message?, all: Bool, replyTo: [Address] = []) {
         guard let account = message?.account ?? mailbox.scope.account ?? mailbox.accounts.first?.id else { return }
         composer = Draft(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache,
@@ -173,7 +179,7 @@ struct Inbox: View {
         switch row {
         case .conversation(let summary):
             if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
-                let label = ConversationRow(row: summary, account: account,
+                let label = ConversationRow(row: displayed(summary), account: account,
                     showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
                     client: connected ? mailbox.client : nil,
                     hasDraft: existingReply(summary.id) != nil)

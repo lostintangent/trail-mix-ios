@@ -14,6 +14,7 @@ struct ConversationReader: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var width
     @State private var messages: [Message] = []
+    @State private var replyPreview: ReplyPreview?
     @State private var bodies: [MessageRef: MessageBody] = [:]
     @State private var expanded: Set<MessageRef> = []
     @State private var loadState = MailLoad.loading
@@ -27,8 +28,11 @@ struct ConversationReader: View {
                         .padding(.horizontal, 8).textSelection(.enabled)
                 }
                 if let reply {
-                    Button("Continue Reply", systemImage: "pencil") { resume(reply) }
-                        .padding(.horizontal, 8)
+                    Button("Continue Reply", systemImage: "pencil") {
+                        reply.replyPreview = replyPreview
+                        resume(reply)
+                    }
+                    .padding(.horizontal, 8)
                 }
                 ForEach(messages) { message in
                     let newest = message.id == messages.first?.id
@@ -136,6 +140,11 @@ struct ConversationReader: View {
             try Task.checkCancellation()
             // Saving a reply adds a copy to the conversation. It belongs in the composer.
             messages = result.reversed().filter { !$0.flags.draft }
+            if let last = result.last, last.flags.draft, let previous = messages.first {
+                replyPreview = ReplyPreview(draft: last, previous: previous, count: result.count)
+            } else {
+                replyPreview = nil
+            }
             loadState = .ready
         } catch {
             if Task.isCancelled { return }

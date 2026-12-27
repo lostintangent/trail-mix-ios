@@ -23,7 +23,8 @@ private struct RecipientPills: View {
                     }
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(.tint.opacity(0.13), in: Capsule())
+                    .foregroundStyle(Color.primary)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
@@ -53,7 +54,6 @@ struct Composer: View {
     @State private var completion: RecipientCompletion?
     @State private var showsCopies = false
     @State private var failed = false
-    @State private var confirming = false
     @State private var connecting = false
     @State private var issue: String?
     @State private var confirmBlankSubject = false
@@ -76,6 +76,7 @@ struct Composer: View {
                                     Text(account.address).lineLimit(1).truncationMode(.middle)
                                     Image(systemName: "chevron.down").font(.caption)
                                 }
+                                .foregroundStyle(Color.primary)
                             }
                         } else {
                             Text(account.address).lineLimit(1).truncationMode(.middle)
@@ -89,10 +90,15 @@ struct Composer: View {
                 HStack {
                     recipients("To", in: .to, text: binding(\.to))
                     if !showsCopies && draft.cc.isEmpty {
-                        Button("Cc") {
+                        Button {
                             showsCopies = true
                             focus = .cc
+                        } label: {
+                            Text("Cc").foregroundStyle(Color.primary).frame(minWidth: 24)
                         }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
                         .fixedSize()
                         .accessibilityLabel("Add Cc")
                     }
@@ -114,13 +120,15 @@ struct Composer: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") {
-                        if draft.hasBody { confirming = true } else { discard() }
-                    }
-                    .confirmationDialog("Keep this draft?", isPresented: $confirming) {
-                        Button("Save Draft") { submit(sending: false) }
-                            .accessibilityIdentifier("saveDraft")
-                        Button("Delete Draft", role: .destructive, action: discard)
+                    if draft.hasBody {
+                        Menu("Close", systemImage: "xmark") {
+                            Button("Save Draft", systemImage: "doc") { submit(sending: false) }
+                                .accessibilityIdentifier("saveDraft")
+                            Button("Delete Draft", systemImage: "trash", role: .destructive, action: discard)
+                        }
+                        .menuIndicator(.hidden)
+                    } else {
+                        Button("Close", systemImage: "xmark", action: discard)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -239,6 +247,7 @@ struct Composer: View {
                                 save()
                             } label: {
                                 Label(file.name, systemImage: "xmark.circle.fill")
+                                    .foregroundStyle(Color.primary)
                             }
                             .accessibilityLabel("Remove \(file.name)")
                             .buttonStyle(.bordered)

@@ -64,12 +64,12 @@ public struct Message: Decodable, Identifiable, Sendable {
 public struct ConversationSummary: Codable, Identifiable, Sendable {
     public let id: String
     public let account: String
-    public let subject: String
+    public package(set) var subject: String
     public let senders: [Address]
     public let recipients: [Address]
-    public let preview: String
-    public let date: Date
-    public let count: Int
+    public package(set) var preview: String
+    public package(set) var date: Date
+    public package(set) var count: Int
     public package(set) var unread: Int
     public package(set) var flagged: Bool
     public let hasAttachments: Bool

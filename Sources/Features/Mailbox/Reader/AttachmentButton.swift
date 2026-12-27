@@ -28,7 +28,7 @@ struct AttachmentButton: View {
         let label = Label(file.name, systemImage: file.type.hasPrefix("image/") ? "photo" : "doc")
         if let suffix {
             Button { fetching = true } label: {
-                if fetching { ProgressView() } else { label }
+                if fetching { ProgressView() } else { label.foregroundStyle(Color.primary) }
             }
             .buttonStyle(.bordered)
             .disabled(fetching)

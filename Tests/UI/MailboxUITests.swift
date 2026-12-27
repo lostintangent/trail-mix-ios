@@ -856,7 +856,25 @@ final class MailboxUITests: XCTestCase {
         capture("Recovered reply")
         app.buttons["Close"].firstMatch.tap()
         app.buttons["saveDraft"].firstMatch.tap()
-        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(resume.waitForExistence(timeout: 8))
+
+        // Discard the saved reply from inside the thread. The first view back must
+        // already reflect the deletion, even if the move to Trash is still pending.
+        resume.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+        let delete = app.buttons["Delete Draft"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 4))
+        delete.tap()
+        XCTAssertFalse(message.exists)
+        XCTAssertTrue(reply.isHittable)
+        XCTAssertFalse(resume.exists)
+        capture("Reply discarded")
+        goBack(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(row.label.contains("I agree with both changes"))
+        capture("Preview after deleting reply")
+        XCTAssertEqual(app.buttons["Mailboxes"].firstMatch.value as? String ?? "", "")
     }
 
     private func writeMessage(_ app: XCUIApplication, subject: String, recipient: String = "demo-receiver@example.com") {

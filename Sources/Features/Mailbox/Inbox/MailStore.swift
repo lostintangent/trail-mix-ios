@@ -110,6 +110,26 @@ struct MailStore {
     }
 }
 
+/// A saved reply can supply the list preview. While moving it to Trash, use the
+/// previous message only for that exact snapshot. A new arrival always wins.
+struct ReplyPreview {
+    let draft: Message
+    let previous: Message
+    let count: Int
+
+    func removing(_ reference: MessageRef?, from row: ConversationSummary) -> ConversationSummary {
+        guard draft.flags.draft, draft.id == reference, draft.conversation == row.id,
+              previous.conversation == row.id, !previous.flags.draft, row.count == count, count > 1,
+              row.date == draft.date, row.subject == draft.subject, row.preview == draft.preview else { return row }
+        var result = row
+        result.preview = previous.preview
+        result.subject = previous.subject
+        result.date = previous.date
+        result.count = count - 1
+        return result
+    }
+}
+
 /// A value, separate from a request's task and receipts. Undo must never mutate a previous answer.
 struct MailEdit {
     enum Field { case read, flag, location }

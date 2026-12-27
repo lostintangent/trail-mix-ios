@@ -23,14 +23,18 @@ struct HTMLMessage: View {
         } else {
             if blocked && !allowed && !showOnce {
                 HStack(spacing: 6) {
-                    Button("Load Images", systemImage: "photo") { showOnce = true }
+                    Button { showOnce = true } label: {
+                        Label("Load Images", systemImage: "photo").foregroundStyle(Color.primary)
+                    }
                     Menu {
                         Button("Always Load from This Sender", systemImage: "photo.on.rectangle") {
                             showOnce = true
                             Task { await mailbox.allowImages(from: message) }
                         }
                     } label: {
-                        Label("Image Options", systemImage: "chevron.down").labelStyle(.iconOnly)
+                        Label("Image Options", systemImage: "chevron.down")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(Color.primary)
                     }
                     .menuIndicator(.hidden)
                     .buttonBorderShape(.circle)

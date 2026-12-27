@@ -22,6 +22,7 @@ public final class Draft {
     var reference: MessageRef?
     var handoff: Data?
     var problem: String?
+    @Transient var replyPreview: ReplyPreview?
 
     init(origin: String, cache: String, account: String, reply: Message? = nil, own: [String] = [], all: Bool = false, replyTo: [Address] = []) {
         id = UUID()
