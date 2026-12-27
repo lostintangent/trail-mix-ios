@@ -143,3 +143,36 @@ private let origin = URL(string: "https://mail.example")!
         #expect(args[3] as? String == press.id.uuidString)
     }
 }
+
+@Test func searchesRequireTheExactScopeEchoOnEveryPage() throws {
+    let folder = FolderRef(account: "work", path: "Sent Items")
+    let search = MailroomClient.Search(text: "Café", within: .folder(folder))
+    let transport = Transport(origin: origin)
+    let request = try transport.request("conversations", search, 50)
+    let data = try #require(request.httpBody)
+    let args = try #require(JSONSerialization.jsonObject(with: data) as? [Any])
+    let view = try #require(args[0] as? [String: Any])
+    #expect(view["in"] as? String == "search")
+    #expect(view["text"] as? String == "Café")
+    #expect(args[1] as? Int == 50)
+    let within = try #require(view["within"] as? [String: Any])
+    #expect(within["in"] as? String == "folder")
+    #expect(within["folder"] as? [String: String] == ["account": "work", "path": "Sent Items"])
+    let decoder = JSONDecoder.mailroom()
+    func page(_ scope: SearchScope?) throws -> Page<InboxItem> {
+        struct Answer: Encodable {
+            let within: SearchScope?
+            let at = 50, total = 50
+            let items: [InboxItem] = []
+        }
+        return try decoder.decode(Page<InboxItem>.self, from: JSONEncoder().encode(Answer(within: scope)))
+    }
+    #expect(try search.checked(page(.folder(folder))).at == 50)
+    for wrong: SearchScope? in [nil, .inbox, .flagged, .folder(.init(account: "home", path: folder.path))] {
+        #expect(throws: MailroomError.unsupportedSearchScope) { try search.checked(page(wrong)) }
+    }
+    let all = MailroomClient.Search(text: "Café", within: nil)
+    #expect(try all.checked(page(nil)).within == nil)
+    let fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: String])
+    #expect(fields == ["in": "search", "text": "Café"])
+}

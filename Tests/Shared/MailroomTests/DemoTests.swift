@@ -4,6 +4,38 @@ import Testing
 
 #if DEBUG
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func searchUsesOnlyTheMatchingMessagesInTheRequestedMailbox() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let client = try await MailroomClient(localDemoPort: port)
+    let query = "workers migration"
+    let inbox = try await client.search(query, within: .inbox)
+    guard case .conversation(let reply) = inbox.items.first else {
+        Issue.record("Expected the seeded plan in the Inbox.")
+        return
+    }
+    let folders = try await client.folders()
+    let sent = try #require(folders.first { $0.role == .sent && $0.account == reply.account })
+    let other = try #require(folders.first { $0.role == .sent && $0.account != reply.account })
+    let plans = try await client.search(query, within: .folder(sent.id))
+    guard case .conversation(let plan) = plans.items.first(where: { $0.id == reply.id }) else {
+        Issue.record("Expected the sent plan in the same conversation.")
+        return
+    }
+    #expect(plan.preview.contains("Here is the draft plan"))
+    #expect(reply.preview.contains("Durable Object approach"))
+    #expect(plan.date < reply.date)
+    let otherAccount = try await client.search(query, within: .folder(other.id))
+    #expect(!otherAccount.items.contains { $0.id == reply.id })
+
+    let photos = "trip photos favorite"
+    let flagged = try await client.search(photos, within: .flagged)
+    #expect(!flagged.items.isEmpty)
+    let missing = try await client.search(photos, within: .folder(sent.id))
+    #expect(missing.items.isEmpty)
+    #expect(missing.within == .folder(sent.id))
+}
+
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func readsMailAndReplaysOneSaveOneSendAndUndo() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
     let client = try await MailroomClient(localDemoPort: port)

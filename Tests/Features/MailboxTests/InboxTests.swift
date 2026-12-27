@@ -36,7 +36,9 @@ struct SampleMailbox: Decodable {
     #expect(!MailScope().showsAccountStamps(accountCount: 1))
     #expect(MailScope().showsAccountStamps(accountCount: 2))
     #expect(!MailScope(account: "work").showsAccountStamps(accountCount: 2))
-    let search = MailScope(account: "work", search: "planning")
+    var search = MailScope(account: "work", search: "planning")
+    #expect(!search.showsAccountStamps(accountCount: 2))
+    search.searchArea = .allMail
     #expect(search.showsAccountStamps(accountCount: 2))
     #expect(!search.showsAccountStamps(accountCount: 1))
 }

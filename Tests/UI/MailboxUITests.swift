@@ -531,16 +531,61 @@ final class MailboxUITests: XCTestCase {
         capture("Remembered sender")
     }
 
+    func testSearchSwitchesBetweenSentAndAllMail() async throws {
+        let app = try await openDemo()
+        let menu = app.buttons["Mailboxes"].firstMatch
+        menu.tap()
+        app.buttons["Sent"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        let query = "workers migration"
+        field.typeText(query)
+        let sent = app.buttons["Sent"].firstMatch
+        let all = app.buttons["All Mail"].firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 5))
+        XCTAssertTrue(sent.isSelected)
+        // One thread has a sent plan and a newer reply. The preview must come
+        // from the newest matching message in the selected scope.
+        func result(containing text: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@", "conversation.Workers migration plan", text
+            )).firstMatch
+        }
+        let plan = result(containing: "Here is the draft plan")
+        let reply = result(containing: "Durable Object approach")
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        XCTAssertFalse(reply.exists)
+        capture("Sent search")
+        all.tap()
+        XCTAssertEqual(field.value as? String, query)
+        XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        XCTAssertFalse(plan.exists)
+        capture("All Mail matches")
+        sent.tap()
+        XCTAssertEqual(field.value as? String, query)
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        XCTAssertFalse(reply.exists)
+    }
+
     func testSearchOpensTheMatchingAttachment() async throws {
         let app = try await openDemo()
         let search = app.searchFields.firstMatch
         if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
-        search.typeText("trip photos")
+        search.typeText("trip photos favorite")
         let result = app.descendants(matching: .any)["conversation.Trip photos"].firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["All Mail"].firstMatch.isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch.waitForNonExistence(timeout: 6))
+        capture("Highlighted results")
+        app.buttons["Inbox"].firstMatch.tap()
+        XCTAssertEqual(search.value as? String, "trip photos favorite")
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Inbox"].firstMatch.isSelected)
         result.tap()
         let image = app.webViews.images.firstMatch
         XCTAssertTrue(image.waitForExistence(timeout: 10))

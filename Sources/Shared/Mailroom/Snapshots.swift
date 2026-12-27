@@ -1,9 +1,22 @@
 import Foundation
 
+/// Search pages echo the scope applied by the Mailroom. An older deployment
+/// ignores the request field, so its answer cannot be shown as a folder search.
+public struct SearchScope: Codable, Equatable, Sendable {
+    private enum Kind: String, Codable { case inbox, flagged, folder }
+    private let `in`: Kind
+    private let folder: FolderRef?
+
+    public static let inbox = Self(in: .inbox, folder: nil)
+    public static let flagged = Self(in: .flagged, folder: nil)
+    public static func folder(_ folder: FolderRef) -> Self { Self(in: .folder, folder: folder) }
+}
+
 public struct Page<Item: Decodable & Sendable>: Decodable, Sendable {
     public let items: [Item]
     public let at: Int
     public let total: Int
+    public let within: SearchScope?
 
     public var next: Int? {
         guard !items.isEmpty, at >= 0, at < total, items.count < total - at else { return nil }

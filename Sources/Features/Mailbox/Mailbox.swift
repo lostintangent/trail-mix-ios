@@ -36,19 +36,35 @@ enum Folder: String, CaseIterable, Identifiable {
     }
 }
 
-enum MailLoad { case loading, ready, failed }
+enum MailLoad { case loading, ready, failed, unsupportedSearchScope }
+
+enum SearchArea { case mailbox, allMail }
 
 struct MailScope: Equatable {
     var account: String?
     var folder = Folder.inbox
     var unread = false
-    var search = ""
+    var search = "" {
+        didSet { if search.isEmpty { areaOverride = nil } }
+    }
+    private(set) var areaOverride: SearchArea?
     var bundle: String?
     var repository: String?
 
     var isInbox: Bool { folder == .inbox && search.isEmpty && bundle == nil }
 
-    var actionFolder: Folder { search.isEmpty ? folder : .inbox }
+    private var defaultSearchArea: SearchArea {
+        folder == .inbox && (account == nil || bundle != nil) ? .allMail : .mailbox
+    }
+
+    var searchArea: SearchArea {
+        get { areaOverride ?? defaultSearchArea }
+        set { areaOverride = newValue == defaultSearchArea ? nil : newValue }
+    }
+
+    var searchesAllMail: Bool { !search.isEmpty && searchArea == .allMail }
+    var actionFolder: Folder { searchesAllMail ? .inbox : folder }
+    var filtersUnread: Bool { unread && search.isEmpty }
 
     var title: String {
         if !search.isEmpty { return "Search" }
@@ -56,7 +72,7 @@ struct MailScope: Equatable {
     }
 
     func showsAccountStamps(accountCount: Int) -> Bool {
-        accountCount > 1 && (account == nil || !search.isEmpty)
+        accountCount > 1 && (account == nil || searchesAllMail)
     }
 
     var includingRead: Self {
@@ -66,7 +82,7 @@ struct MailScope: Equatable {
     }
 
     func includes(_ folder: MailFolder) -> Bool {
-        if !search.isEmpty { return folder.role != .sent && folder.role != .drafts }
+        if searchesAllMail { return folder.role != .sent && folder.role != .drafts }
         return folder.role == self.folder.role && (account == nil || folder.account == account)
     }
 }
@@ -132,7 +148,7 @@ final class Mailbox {
 
     var subtitle: String {
         if accounts.count == 1, let account = accounts.first { return account.name }
-        guard scope.search.isEmpty, let id = scope.account else { return "All Accounts" }
+        guard !scope.searchesAllMail, let id = scope.account else { return "All Accounts" }
         return accounts.first { $0.id == id }?.name ?? "All Accounts"
     }
 
@@ -221,6 +237,7 @@ final class Mailbox {
 
     private func handle(_ error: Error) {
         if isSessionFailure(error) { expire() }
+        else if case MailroomError.unsupportedSearchScope = error { loadState = .unsupportedSearchScope }
         else { loadState = .failed }
     }
 
@@ -237,25 +254,35 @@ final class Mailbox {
     }
 
     private func page(for scope: MailScope, folders: [MailFolder], at offset: Int) async throws -> ([InboxItem], Int?) {
-        if !scope.search.isEmpty {
+        if scope.searchesAllMail {
             let page = try await client.search(scope.search, at: offset)
             return (page.items, page.next)
         }
-        if let id = scope.bundle {
+        if let id = scope.bundle, scope.search.isEmpty {
             let page = try await client.bundle(id, at: offset)
             return (page.items.map(InboxItem.conversation), page.next)
         }
         if scope.folder == .flagged {
-            let page = try await client.flagged(at: offset)
+            let page = try await scope.search.isEmpty
+                ? client.flagged(at: offset)
+                : client.search(scope.search, within: .flagged, at: offset)
             return (page.items, page.next)
         }
         if scope.folder == .inbox && scope.account == nil {
-            let page = try await client.conversations(unread: scope.unread, at: offset)
+            let page = try await scope.search.isEmpty
+                ? client.conversations(unread: scope.unread, at: offset)
+                : client.search(scope.search, within: .inbox, at: offset)
             return (page.items, page.next)
         }
+        func folderPage(_ folder: MailFolder, at offset: Int) async throws -> Page<InboxItem> {
+            if scope.search.isEmpty {
+                return try await client.conversations(in: folder.id, unread: scope.unread, at: offset)
+            }
+            return try await client.search(scope.search, within: .folder(folder.id), at: offset)
+        }
         let matching = folders.filter(scope.includes)
-        guard matching.count != 1 else {
-            let page = try await client.conversations(in: matching[0].id, unread: scope.unread, at: offset)
+        if let only = matching.first, matching.count == 1 {
+            let page = try await folderPage(only, at: offset)
             return (page.items, page.next)
         }
         // Role folders are per account. Merge their newest prefixes before slicing a unified page.
@@ -265,14 +292,26 @@ final class Mailbox {
         for folder in matching {
             var cursor: Int? = 0
             while let start = cursor, start < end {
-                let page = try await client.conversations(in: folder.id, unread: scope.unread, at: start)
+                let page = try await folderPage(folder, at: start)
                 rows += page.items
                 cursor = page.next
             }
             hasMore = hasMore || cursor != nil
         }
-        rows.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
-        return (Array(rows.dropFirst(offset).prefix(50)), hasMore || rows.count > end ? end : nil)
+        return scope.mergedPage(rows, at: offset, hasMore: hasMore)
+    }
+}
+
+extension MailScope {
+    /// Each source is already scoped and ordered. Take the newest 1,000 across
+    /// the whole search, using the Mailroom's descending ID order for ties.
+    func mergedPage(_ rows: [InboxItem], at offset: Int, hasMore: Bool) -> ([InboxItem], Int?) {
+        let limit = search.isEmpty ? Int.max : 1_000
+        guard offset < limit else { return ([], nil) }
+        let end = min(offset + 50, limit)
+        let ordered = rows.sorted(by: InboxItem.newestFirst)
+        let more = end < limit && (hasMore || ordered.count > end)
+        return (Array(ordered.dropFirst(offset).prefix(end - offset)), more ? end : nil)
     }
 }
 
@@ -288,6 +327,10 @@ extension Array where Element == MailFolder {
 }
 
 extension InboxItem {
+    static func newestFirst(_ lhs: Self, _ rhs: Self) -> Bool {
+        lhs.date == rhs.date ? lhs.id > rhs.id : lhs.date > rhs.date
+    }
+
     var isUnread: Bool {
         switch self {
         case .conversation(let row): row.unread > 0

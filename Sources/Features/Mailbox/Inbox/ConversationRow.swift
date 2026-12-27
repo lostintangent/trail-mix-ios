@@ -5,10 +5,16 @@ import SwiftUI
 struct ConversationRow: View {
     let row: ConversationSummary
     let account: Account
+    let marks: SearchMarks
     let showStamp: Bool
     let client: MailroomClient?
     var hasDraft = false
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func line(_ text: String, preview: Bool = false) -> Text {
+        if marks.isEmpty { return Text(text) }
+        return Text(marks.marked(text, preview: preview)).accessibilityLabel(Text(text))
+    }
 
     var body: some View {
         let contact = row.correspondent(for: account)
@@ -44,7 +50,7 @@ struct ConversationRow: View {
                     if hasDraft {
                         Text("Draft").foregroundStyle(.red)
                     }
-                    Text(row.title)
+                    line(row.title)
                         .fontWeight(unread ? .medium : .regular)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     if row.count > 1 {
@@ -55,7 +61,7 @@ struct ConversationRow: View {
                     }
                 }
                 .font(.subheadline)
-                Text(row.preview)
+                line(row.preview, preview: true)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

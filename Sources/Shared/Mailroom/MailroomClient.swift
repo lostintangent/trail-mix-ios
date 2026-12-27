@@ -93,8 +93,20 @@ public struct MailroomClient: Sendable {
         try await query("conversations", ["in": "flagged"], offset)
     }
 
-    public func search(_ text: String, at offset: Int = 0) async throws -> Page<InboxItem> {
-        try await query("conversations", ["in": "search", "text": text], offset)
+    struct Search: Encodable {
+        let `in` = "search"
+        let text: String
+        let within: SearchScope?
+
+        func checked(_ page: Page<InboxItem>) throws -> Page<InboxItem> {
+            guard page.within == within else { throw MailroomError.unsupportedSearchScope }
+            return page
+        }
+    }
+
+    public func search(_ text: String, within: SearchScope? = nil, at offset: Int = 0) async throws -> Page<InboxItem> {
+        let search = Search(text: text, within: within)
+        return try await search.checked(query("conversations", search, offset))
     }
 
     public func bundle(_ id: String, at offset: Int = 0) async throws -> Page<ConversationSummary> {

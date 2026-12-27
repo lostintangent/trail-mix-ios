@@ -44,11 +44,12 @@ struct Inbox: View {
     }
 
     var body: some View {
+        let marks = SearchMarks(mailbox.scope.search)
         NavigationSplitView(preferredCompactColumn: $column) {
             // List can select even a plain text row in a split view. The saved page is read-only.
             List(selection: connected ? selection : nil) {
                 ForEach(mailbox.items) { row in
-                    item(row).listRowInsets(.vertical, 9)
+                    item(row, marks: marks).listRowInsets(.vertical, 9)
                 }
                 if mailbox.loadState == .failed {
                     Button("Try Again", systemImage: "arrow.clockwise") { Task { await mailbox.refresh() } }
@@ -76,7 +77,12 @@ struct Inbox: View {
             .animation(.snappy, value: mailbox.undoableTrash?.id)
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
-            .searchable(text: connected ? $mailbox.scope.search : .constant(""), placement: .toolbar, prompt: "Search All Mail")
+            .searchable(text: connected ? $mailbox.scope.search : .constant(""), placement: .toolbar,
+                        prompt: mailbox.scope.searchArea == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)")
+            .searchScopes($mailbox.scope.searchArea, activation: .onTextEntry) {
+                Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
+                Text("All Mail").tag(SearchArea.allMail)
+            }
             .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
             .navigationSubtitle(mailbox.subtitle)
@@ -175,11 +181,11 @@ struct Inbox: View {
     }
 
     @ViewBuilder
-    private func item(_ row: InboxItem) -> some View {
+    private func item(_ row: InboxItem, marks: SearchMarks) -> some View {
         switch row {
         case .conversation(let summary):
             if let account = mailbox.accounts.first(where: { $0.id == summary.account }) {
-                let label = ConversationRow(row: displayed(summary), account: account,
+                let label = ConversationRow(row: displayed(summary), account: account, marks: marks,
                     showStamp: mailbox.scope.showsAccountStamps(accountCount: mailbox.accounts.count),
                     client: connected ? mailbox.client : nil,
                     hasDraft: existingReply(summary.id) != nil)
@@ -269,7 +275,7 @@ struct Inbox: View {
         }
         if editMode.isEditing {
             ToolbarItem(placement: .bottomBar) {
-                if mailbox.scope.folder == .trash && mailbox.scope.search.isEmpty {
+                if mailbox.scope.actionFolder == .trash {
                     Button("Restore") { act(.restore, on: mailbox.items.filter { checked.contains($0.id) }) }
                         .disabled(checked.isEmpty)
                 } else {
@@ -330,6 +336,9 @@ struct Inbox: View {
     private var emptyState: some View {
         if mailbox.loadState == .loading {
             ProgressView("Loading Mail…")
+        } else if mailbox.loadState == .unsupportedSearchScope {
+            ContentUnavailableView("Mailbox Search Unavailable", systemImage: "magnifyingglass",
+                                   description: Text("This server only supports All Mail. Choose All Mail to search everywhere."))
         } else if mailbox.loadState == .failed {
             ContentUnavailableView("Couldn’t Load Mail", systemImage: "wifi.exclamationmark")
         } else if !mailbox.scope.search.isEmpty {

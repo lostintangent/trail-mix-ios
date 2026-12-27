@@ -28,7 +28,7 @@ struct MailStore {
     var readerItem: InboxItem? {
         guard let selected else { return nil }
         if let current = visible.first(where: { $0.id == selected.id }) { return current }
-        guard scope.unread else { return nil }
+        guard scope.filtersUnread else { return nil }
         return project([selected], in: scope.includingRead).first
     }
 
@@ -100,7 +100,7 @@ struct MailStore {
             }
             snapshot = inbox
         }
-        if view.unread {
+        if view.filtersUnread {
             unfiltered = project(snapshot, in: view.includingRead, includingPending: false)
         } else {
             snapshot = unfiltered ?? snapshot
@@ -170,7 +170,7 @@ struct MailEdit {
         guard complete else { return false }
         switch action {
         case .mark(.flagged(false)): return view == MailScope(folder: .flagged)
-        case .mark(.seen(true)): return view.unread && view.includingRead == scope.includingRead
+        case .mark(.seen(true)): return view.filtersUnread && view.includingRead == scope.includingRead
         case .mark: return false
         default: return !restoring && view == scope.includingRead
         }
@@ -187,7 +187,7 @@ struct MailEdit {
                 }
                 if !missing.isEmpty {
                     result += missing
-                    result.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+                    result.sort(by: InboxItem.newestFirst)
                 }
             } else {
                 let ids = Set(edit.rows.map(\.id))
@@ -195,8 +195,8 @@ struct MailEdit {
             }
         }
         // Filter only after the last edit. A later Mark as Unread can reverse an earlier read.
-        if view.unread { result = result.filter(\.isUnread) }
-        if view.folder == .flagged && view.search.isEmpty { result = result.filter(\.isFlagged) }
+        if view.filtersUnread { result = result.filter(\.isUnread) }
+        if view.actionFolder == .flagged { result = result.filter(\.isFlagged) }
         return result
     }
 }
