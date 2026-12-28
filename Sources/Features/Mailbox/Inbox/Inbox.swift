@@ -100,17 +100,21 @@ struct Inbox: View {
             .animation(.snappy, value: mailbox.undoableTrash?.id)
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
-            .searchable(text: connected ? searchText : .constant(""), isPresented: $searchPresented, placement: .toolbar,
-                        prompt: searchArea.wrappedValue == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)")
-            .searchScopes(searchArea, activation: .onSearchPresentation) {
-                Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
-                Text("All Mail").tag(SearchArea.allMail)
+            .searchable(
+                text: connected ? searchText : .constant(""),
+                isPresented: $searchPresented,
+                placement: .toolbar,
+                prompt: searchArea.wrappedValue == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)"
+            )
+            .onChange(of: searchPresented) {
+                if searchPresented { editMode = .inactive }
+                else { pendingArea = nil }
             }
-            .onChange(of: searchPresented) { if !searchPresented { pendingArea = nil } }
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
-            .navigationSubtitle(mailbox.subtitle)
             .toolbarTitleDisplayMode(.inline)
+            .toolbarTitleAlignment(.center)
             .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 400)
             .refreshable { if connected { await mailbox.refresh() } }
             .toolbar { listToolbar }
@@ -286,16 +290,23 @@ struct Inbox: View {
 
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            EditButton().disabled(!connected || (!editMode.isEditing && mailbox.items.isEmpty))
+        ToolbarItem(placement: .principal) {
+            MailboxTitle(mailbox: mailbox, searching: $searchPresented, area: searchArea)
         }
+        .sharedBackgroundVisibility(.hidden)
         .axisBehavior(.horizontalOnly)
-        if editMode.isEditing {
-            ToolbarItem(placement: .topBarTrailing) { selectAll }
-                .axisBehavior(.horizontalOnly)
-        } else {
-            ToolbarItemGroup(placement: .primaryAction) { listControls.disabled(!connected) }
-                .axisBehavior(.verticalPreferred)
+        if !searchPresented {
+            ToolbarItem(placement: .topBarLeading) {
+                EditButton().disabled(!connected || (!editMode.isEditing && mailbox.items.isEmpty))
+            }
+            .axisBehavior(.horizontalOnly)
+            if editMode.isEditing {
+                ToolbarItem(placement: .topBarTrailing) { selectAll }
+                    .axisBehavior(.horizontalOnly)
+            } else {
+                ToolbarItemGroup(placement: .primaryAction) { listControls.disabled(!connected) }
+                    .axisBehavior(.verticalPreferred)
+            }
         }
         if editMode.isEditing {
             ToolbarItem(placement: .bottomBar) {
@@ -321,10 +332,12 @@ struct Inbox: View {
             }
         } else {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) {
-                Button("Compose", systemImage: "square.and.pencil") { compose(nil, all: false) }
-                    .disabled(!connected || mailbox.accounts.isEmpty)
+            if !searchPresented {
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Compose", systemImage: "square.and.pencil") { compose(nil, all: false) }
+                        .disabled(!connected || mailbox.accounts.isEmpty)
+                }
             }
         }
     }
@@ -376,6 +389,37 @@ struct Inbox: View {
         } else {
             ContentUnavailableView("No Messages", systemImage: mailbox.scope.folder.symbol)
         }
+    }
+}
+
+// The title and picker share one toolbar slot so Search never moves the first row.
+private struct MailboxTitle: View {
+    let mailbox: Mailbox
+    @Binding var searching: Bool
+    @Binding var area: SearchArea
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if searching {
+                Picker("Search in", selection: $area) {
+                    Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
+                    Text("All Mail").tag(SearchArea.allMail)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            } else {
+                VStack(spacing: 0) {
+                    Text(mailbox.scope.title).font(.headline)
+                    Text(mailbox.subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
+        // Keep the toolbar slot steady while the narrower title fades out.
+        .frame(minWidth: 150)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: searching)
     }
 }
 

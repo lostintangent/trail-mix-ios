@@ -41,6 +41,8 @@ xcodebuild -workspace TrailMix.xcworkspace -scheme TrailMix \
 
 Run the UI suite on iPhone Duo in both appearances. Select the cover or open display in Device Hub before testing. Check that opening and folding the Duo keeps the conversation and the current reply. Changing a framebuffer’s power state does not change posture.
 
+For toolbar changes, check repeated Search openings on the Duo cover on both iOS 27.2 and 27.3. Automatic title alignment differs between them. The native picker should stay centered over the field at its natural width and leave the accessibility tree when Search closes.
+
 On a standard phone such as iPhone 18 Pro, reuse just the three happy paths for reading mail, completing recipients and undoing Send. Use the Duo build above. No separate iPhone Air suite or run is needed.
 
 ```sh

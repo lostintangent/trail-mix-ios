@@ -533,19 +533,51 @@ final class MailboxUITests: XCTestCase {
 
     func testSearchInOneAccountsInbox() async throws {
         let app = try await openDemo()
+        let field = app.searchFields.firstMatch
+        let inbox = app.buttons["Inbox"].firstMatch
+        let all = app.buttons["All Mail"].firstMatch
+        let edit = app.buttons["Edit"].firstMatch
+        let sideToolbar = app.buttons["Mailboxes"].firstMatch.frame.minY > edit.frame.maxY
+        var firstFrame: CGRect?
+        func checkPicker() {
+            let picker = inbox.frame.union(all.frame)
+            XCTAssertLessThanOrEqual(picker.maxY, app.cells.firstMatch.frame.minY)
+            if sideToolbar {
+                // On the Duo cover the field and title share the width beside the status area.
+                XCTAssertEqual(picker.midX, field.frame.midX, accuracy: 1)
+                XCTAssertLessThan(picker.width, field.frame.width)
+            }
+            if let firstFrame {
+                XCTAssertEqual(picker.width, firstFrame.width, accuracy: 1)
+                XCTAssertEqual(picker.midX, firstFrame.midX, accuracy: 1)
+            } else {
+                firstFrame = picker
+            }
+        }
+        func startSearch() {
+            if field.waitForExistence(timeout: 2) { field.tap() }
+            else { app.buttons["Search"].firstMatch.tap() }
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertTrue(inbox.waitForExistence(timeout: 4))
+            XCTAssertTrue(all.exists)
+            checkPicker()
+        }
+        func closeSearch() {
+            app.buttons["close"].firstMatch.tap()
+            XCTAssertTrue(all.waitForNonExistence(timeout: 3))
+            XCTAssertTrue(edit.waitForExistence(timeout: 4))
+            XCTAssertTrue(app.staticTexts["Inbox"].firstMatch.waitForExistence(timeout: 3))
+        }
+        startSearch()
+        XCTAssertTrue(all.isSelected)
+        capture("All Mail before typing")
+        closeSearch()
         app.buttons["Mailboxes"].firstMatch.tap()
         app.buttons["Personal"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Personal"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        let field = app.searchFields.firstMatch
-        if field.waitForExistence(timeout: 2) { field.tap() }
-        else { app.buttons["Search"].firstMatch.tap() }
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        let inbox = app.buttons["Inbox"].firstMatch
-        let all = app.buttons["All Mail"].firstMatch
-        XCTAssertTrue(inbox.waitForExistence(timeout: 4))
+        startSearch()
         XCTAssertTrue(inbox.isSelected)
-        XCTAssertTrue(all.exists)
         capture("Inbox before typing")
         all.tap()
         XCTAssertTrue(all.isSelected)
@@ -564,8 +596,15 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(inbox.isSelected)
         // Only the newest trip is in Personal's Inbox. Older ones are archived.
         XCTAssertEqual(photos.count, 1)
+        checkPicker()
         capture("One account Inbox search")
         XCTAssertFalse(app.staticTexts["Mailbox Search Unavailable"].exists)
+        closeSearch()
+        capture("Back to Inbox")
+        startSearch()
+        XCTAssertTrue(inbox.isSelected)
+        XCTAssertFalse(all.isSelected)
+        closeSearch()
     }
 
     func testSearchSwitchesBetweenSentAndAllMail() async throws {
