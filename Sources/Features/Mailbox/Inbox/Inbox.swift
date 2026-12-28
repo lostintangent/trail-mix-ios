@@ -113,8 +113,9 @@ struct Inbox: View {
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .searchToolbarBehavior(width == .regular ? .automatic : .minimize)
             .navigationTitle(mailbox.scope.title)
+            .navigationSubtitle(searchPresented ? "" : mailbox.subtitle)
             .toolbarTitleDisplayMode(.inline)
-            .toolbarTitleAlignment(.center)
+            .toolbarTitleAlignment(searchPresented ? .center : .automatic)
             .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 400)
             .refreshable { if connected { await mailbox.refresh() } }
             .toolbar { listToolbar }
@@ -290,12 +291,18 @@ struct Inbox: View {
 
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            MailboxTitle(mailbox: mailbox, searching: $searchPresented, area: searchArea)
-        }
-        .sharedBackgroundVisibility(.hidden)
-        .axisBehavior(.horizontalOnly)
-        if !searchPresented {
+        if searchPresented {
+            ToolbarItem(placement: .principal) {
+                Picker("Search in", selection: searchArea) {
+                    Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
+                    Text("All Mail").tag(SearchArea.allMail)
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.horizontalOnly)
+        } else {
             ToolbarItem(placement: .topBarLeading) {
                 EditButton().disabled(!connected || (!editMode.isEditing && mailbox.items.isEmpty))
             }
@@ -396,37 +403,6 @@ private struct MailboxMenu: View {
                    systemImage: "rectangle.portrait.and.arrow.right", action: disconnect)
         }
         .badge(count)
-    }
-}
-
-// The title and picker share one toolbar slot so Search never moves the first row.
-private struct MailboxTitle: View {
-    let mailbox: Mailbox
-    @Binding var searching: Bool
-    @Binding var area: SearchArea
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            if searching {
-                Picker("Search in", selection: $area) {
-                    Text(mailbox.scope.folder.rawValue).tag(SearchArea.mailbox)
-                    Text("All Mail").tag(SearchArea.allMail)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            } else {
-                VStack(spacing: 0) {
-                    Text(mailbox.scope.title).font(.headline)
-                    Text(mailbox.subtitle).font(.caption).foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            }
-        }
-        // Keep the toolbar slot steady while the narrower title fades out.
-        .frame(minWidth: 150)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: searching)
     }
 }
 

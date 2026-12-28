@@ -531,6 +531,48 @@ final class MailboxUITests: XCTestCase {
         capture("Remembered sender")
     }
 
+    func testInboxTitleScrollsBeforeAndAfterSearch() async throws {
+        let app = try await openDemo()
+        let list = app.descendants(matching: .any)["conversationList"].firstMatch
+        let title = app.staticTexts["Inbox"].firstMatch
+        let account = app.staticTexts["All Accounts"].firstMatch
+        let edit = app.buttons["Edit"].firstMatch
+        let sideToolbar = app.buttons["Mailboxes"].firstMatch.frame.minY > edit.frame.maxY
+
+        func checkTitle() {
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            XCTAssertTrue(account.exists)
+            if sideToolbar {
+                XCTAssertEqual(title.frame.minX, account.frame.minX, accuracy: 1)
+                XCTAssertGreaterThan(title.frame.minX, edit.frame.maxX)
+                XCTAssertLessThan(account.frame.maxX, app.frame.midX)
+            }
+        }
+        func checkScroll(_ stage: String) {
+            checkTitle()
+            capture("Inbox title " + stage)
+            list.swipeUp()
+            if sideToolbar {
+                XCTAssertTrue(title.waitForNonExistence(timeout: 3))
+                XCTAssertFalse(account.exists)
+            }
+            capture("Scrolled Inbox " + stage)
+            list.swipeDown()
+            checkTitle()
+        }
+        checkScroll("before Search")
+        let field = app.searchFields.firstMatch
+        if field.exists { field.tap() }
+        else { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["All Mail"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(account.exists)
+        capture("Search from list")
+        app.buttons["close"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        checkScroll("after Search")
+    }
+
     func testSearchInOneAccountsInbox() async throws {
         let app = try await openDemo()
         let field = app.searchFields.firstMatch
