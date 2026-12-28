@@ -18,7 +18,7 @@ Open **Mailboxes → Junk** to see spam across all accounts or just the selected
 
 Search starts in the selected mailbox and account. The unified Inbox starts in **All Mail** so you can find archived conversations, too. Tap Search to choose between the mailbox and **All Mail** before you type. You can switch at any time without losing your words. Matching word beginnings appear in yellow in subjects and previews. Long previews shift to show the first match. If your server predates mailbox search, choose **All Mail** to search everywhere.
 
-The reader shows plain text and uses the web app’s HTML sanitizer and layout styles. Desktop tables reflow to fit the phone. If a message still runs wide, you can scroll sideways once it reaches half size. You can tap HTTP and HTTPS links in plain text, including quoted replies. In Dark Mode it uses the web reader’s color rules for light backgrounds and text, preserving photos, strong colors and senders you’ve chosen to keep on light paper. It loads embedded images from the message. Tap **Load Images** to see pictures in this message only. To remember the sender across devices, tap the arrow beside **Load Images** and choose **Always Load from This Sender**. That choice applies only to the account that received the message. The app fetches those images through the deployment’s proxy. The reader silently blocks tracking pixels, even when you allow remote images. **Unsubscribe** appears when the Mailroom verifies a one-click offer. Tapping it asks the Mailroom to leave that list. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
+The reader shows plain text and uses the web app’s HTML sanitizer and layout styles. Desktop tables reflow to fit the phone. Long unbroken headlines wrap so the rest of the message stays readable. If a message still runs wide, you can scroll sideways once it reaches half size. You can tap HTTP and HTTPS links in plain text, including quoted replies. In Dark Mode it uses the web reader’s color rules for light backgrounds and text, preserving photos, strong colors and senders you’ve chosen to keep on light paper. It loads embedded images from the message. Tap **Load Images** to see pictures in this message only. To remember the sender across devices, tap the arrow beside **Load Images** and choose **Always Load from This Sender**. That choice applies only to the account that received the message. The app fetches those images through the deployment’s proxy. The reader silently blocks tracking pixels, even when you allow remote images. **Unsubscribe** appears when the Mailroom verifies a one-click offer. Tapping it asks the Mailroom to leave that list. Quick Look can preview images and PDFs. Sender pictures use Mailroom avatar keys and fall back to initials.
 
 ## Write and send
 
@@ -34,11 +34,11 @@ Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select
 
 Run `swift test` to check the Mailroom types, inbox and draft store. Use Product → Test in Xcode on iPhone Duo for the full UI suite, including terminating and relaunching the app mid-reply. See [AGENTS.md](AGENTS.md) for project conventions and mail safety.
 
-The app bundles Trail Mix’s HTML reader and DOMPurify. It never downloads executable code from a deployment. To refresh the reader, use a clean checkout of the web app with dependencies installed from its lockfile. The generated file records the source revision. Run the matching sample messages through WebKit whenever you update it.
+The app bundles Trail Mix’s HTML reader and DOMPurify. It never downloads executable code from a deployment. To reproduce the bundle, check out the revision at the top of `WebReader.js` in a clean copy of the web app and install dependencies from its lockfile. When updating to a newer revision, check the host requirements in [AGENTS.md](AGENTS.md) and run the matching sample messages and layout tests in WebKit.
 
 ```sh
 Scripts/reader.sh /path/to/trail-mix
-TRAIL_MIX_READER=/path/to/trail-mix swift test --filter webReaderCorpus
+TRAIL_MIX_READER=/path/to/trail-mix swift test --filter 'webReaderCorpus|digestKeepsRoom|aLongHeadline|wideMailScales'
 ```
 
 ## Test with a demo Mailroom

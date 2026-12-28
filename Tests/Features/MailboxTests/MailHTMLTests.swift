@@ -47,6 +47,44 @@ private func inspect(_ view: WKWebView, _ probe: String) async throws -> Any? {
     }
 }
 
+@Test(arguments: [280, 322, 366, 390, 600, 768])
+func aLongHeadlineWrapsWithoutShrinkingTheDigest(width: Int) async throws {
+    let headline = String(repeating: "HA", count: 73)
+    let html = """
+        <table width="600" cellpadding="0" cellspacing="0"><tr><td style="font:16px/21px Arial,sans-serif">
+          <table width="100%" cellpadding="0" cellspacing="0"><tr>
+            <td>This week in networking</td>
+            <td width="84"><img width="84" height="52" src="https://example.org/photo.svg"></td>
+          </tr></table>
+          <table width="100%" cellpadding="0" cellspacing="0"><tr><td>
+            <a href="https://example.org/story" style="font-weight:bold">\(headline)</a>
+            <p>More from this issue</p>
+          </td></tr></table>
+        </td></tr></table>
+        """
+    for allowed in [false, true] {
+        let (view, blocked) = try await message(html, width: width, allowed: allowed) { _ in
+            try MailImage(data: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="168" height="104"/>"#.utf8),
+                          type: "image/svg+xml")
+        }
+        #expect(blocked == !allowed)
+        let result = try await inspect(view, """
+            await doc.images[0].decode();
+            return {width: doc.documentElement.scrollWidth, scale: frame.getBoundingClientRect().width / frame.offsetWidth,
+                    lines: doc.querySelector('a').getClientRects().length,
+                    photo: rect('img').width, right: rect('img').right,
+                    overflow: rect('p').bottom - frame.clientHeight};
+            """)
+        let sizes = try #require(result as? [String: Double])
+        #expect(sizes["scale"] == 1)
+        #expect(try #require(sizes["width"]) <= Double(width) + 1)
+        #expect(try #require(sizes["lines"]) > 1)
+        #expect(try #require(sizes["photo"]) == 84)
+        #expect(try #require(sizes["right"]) <= Double(width) + 1)
+        #expect(try #require(sizes["overflow"]) <= 1)
+    }
+}
+
 @Test func lightMailAdaptsToDarkPaperWhileStrongColorsAndSenderOverridesSurvive() async throws {
     let html = """
     <table bgcolor="ffffff"><tr><td style="color:black">Hello</td></tr></table>
