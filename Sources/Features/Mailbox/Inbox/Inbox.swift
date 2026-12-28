@@ -277,7 +277,7 @@ struct Inbox: View {
                 self.originalScope = nil
             }.accessibilityIdentifier("leaveBundle")
         } else {
-            mailboxMenu
+            MailboxMenu(mailbox: mailbox, count: drafts.count, showingDrafts: $showingDrafts, disconnect: disconnect)
             if mailbox.scope.folder != .flagged && mailbox.scope.search.isEmpty {
                 Button("Filter Unread", systemImage: mailbox.scope.unread ?
                        "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
@@ -342,9 +342,38 @@ struct Inbox: View {
         }
     }
 
-    private var mailboxMenu: some View {
-        let count = drafts.count
-        return Menu("Mailboxes", systemImage: "tray.2") {
+    @ViewBuilder
+    private var emptyState: some View {
+        if mailbox.loadState == .loading {
+            ProgressView("Loading Mail…")
+        } else if mailbox.loadState == .unsupportedSearchScope {
+            ContentUnavailableView("Mailbox Search Unavailable", systemImage: "magnifyingglass",
+                                   description: Text("This server only supports All Mail. Choose All Mail to search everywhere."))
+        } else if mailbox.loadState == .failed {
+            ContentUnavailableView("Couldn’t Load Mail", systemImage: "wifi.exclamationmark")
+        } else if !mailbox.scope.search.isEmpty {
+            ContentUnavailableView.search(text: mailbox.scope.search)
+        } else if mailbox.scope.unread {
+            CaughtUp(kind: .unread)
+        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .junk {
+            CaughtUp(kind: .junk)
+        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .flagged {
+            CaughtUp(kind: .flagged)
+        } else {
+            ContentUnavailableView("No Messages", systemImage: mailbox.scope.folder.symbol)
+        }
+    }
+}
+
+// Keep an open menu independent of changes to the list and its Undo controls.
+private struct MailboxMenu: View {
+    let mailbox: Mailbox
+    let count: Int
+    @Binding var showingDrafts: Bool
+    let disconnect: () -> Void
+
+    var body: some View {
+        Menu("Mailboxes", systemImage: "tray.2") {
             Picker("Mailbox", selection: Binding(get: { mailbox.scope.folder }, set: { folder in
                 mailbox.scope = MailScope(account: folder == .flagged ? nil : mailbox.scope.account, folder: folder)
             })) {
@@ -367,28 +396,6 @@ struct Inbox: View {
                    systemImage: "rectangle.portrait.and.arrow.right", action: disconnect)
         }
         .badge(count)
-    }
-
-    @ViewBuilder
-    private var emptyState: some View {
-        if mailbox.loadState == .loading {
-            ProgressView("Loading Mail…")
-        } else if mailbox.loadState == .unsupportedSearchScope {
-            ContentUnavailableView("Mailbox Search Unavailable", systemImage: "magnifyingglass",
-                                   description: Text("This server only supports All Mail. Choose All Mail to search everywhere."))
-        } else if mailbox.loadState == .failed {
-            ContentUnavailableView("Couldn’t Load Mail", systemImage: "wifi.exclamationmark")
-        } else if !mailbox.scope.search.isEmpty {
-            ContentUnavailableView.search(text: mailbox.scope.search)
-        } else if mailbox.scope.unread {
-            CaughtUp(kind: .unread)
-        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .junk {
-            CaughtUp(kind: .junk)
-        } else if mailbox.scope.bundle == nil, mailbox.scope.folder == .flagged {
-            CaughtUp(kind: .flagged)
-        } else {
-            ContentUnavailableView("No Messages", systemImage: mailbox.scope.folder.symbol)
-        }
     }
 }
 
