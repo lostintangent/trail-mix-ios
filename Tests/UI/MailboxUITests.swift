@@ -481,6 +481,7 @@ final class MailboxUITests: XCTestCase {
         to.tap()
         to.typeText("demo-receiver@example.com")
         XCTAssertTrue(app.buttons["sendMessage"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["attach"].firstMatch.isHittable)
         capture("Forward")
         app.terminate()
         app.launch()
@@ -1067,6 +1068,9 @@ final class MailboxUITests: XCTestCase {
         // already reflect the deletion, even if the move to Trash is still pending.
         resume.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["attach"].firstMatch.isHittable)
+        XCTAssertEqual(message.value as? String, text)
+        capture("Reopened reply")
         app.buttons["Close"].firstMatch.tap()
         let delete = app.buttons["Delete Draft"].firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 4))
@@ -1099,7 +1103,15 @@ final class MailboxUITests: XCTestCase {
     func testFailedSendReturnsToWriting() async throws {
         let app = try await openDemo()
         writeMessage(app, subject: "Check delivery", recipient: "test@unreachable.example")
+        let tapped = ContinuousClock.now
         app.buttons["sendMessage"].firstMatch.tap()
+        let undo = app.buttons["undoSend"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Compose"].firstMatch.isHittable)
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 6))
+        let elapsed = tapped.duration(to: .now)
+        XCTAssertGreaterThan(elapsed, .seconds(4))
+        XCTAssertLessThan(elapsed, .seconds(8))
         let review = app.buttons["Review"].firstMatch
         XCTAssertTrue(review.waitForExistence(timeout: 30))
         review.tap()
@@ -1138,6 +1150,28 @@ final class MailboxUITests: XCTestCase {
         XCTAssertEqual(body.value as? String, "Meet at the north gate.")
     }
 
+    func testAttachmentChoices() async throws {
+        let app = try await openDemo()
+        app.buttons["Compose"].firstMatch.tap()
+        let paperclip = app.buttons["attach"].firstMatch
+        XCTAssertTrue(paperclip.waitForExistence(timeout: 5))
+        let send = app.buttons["sendMessage"].firstMatch
+        XCTAssertTrue(paperclip.isHittable)
+        XCTAssertGreaterThan(paperclip.frame.midY, send.frame.maxY)
+        capture("Attach in composer")
+        paperclip.tap()
+        let files = app.buttons["Attach Files"].firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Photo Library"].firstMatch.exists)
+        capture("Attachment choices")
+        app.buttons["Photo Library"].firstMatch.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 7))
+        cancel.tap()
+        XCTAssertTrue(paperclip.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["sendMessage"].firstMatch.isEnabled)
+    }
+
     func testUndoSendRestoresTheSameDraft() async throws {
         let app = try await openDemo()
         writeMessage(app, subject: "The north gate")
@@ -1147,6 +1181,8 @@ final class MailboxUITests: XCTestCase {
         send.tap()
         let undo = app.buttons["undoSend"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 6))
+        XCTAssertEqual(undo.label, "Undo Send")
+        XCTAssertFalse(app.staticTexts["Sending…"].exists)
         capture("Undo")
         undo.tap()
         let body = app.textViews["messageBody"].firstMatch

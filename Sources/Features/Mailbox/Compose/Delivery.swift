@@ -12,15 +12,42 @@ final class Delivery {
 
     private(set) var status = Status.working
 
+    /// Dismiss immediately. A press that hasn't reached a live Mailroom is never an offline send.
+    func confirm(_ press: SendPress, draft: Draft, in mailbox: Mailbox, reopen: (Draft) -> Void) async {
+        func current() -> Bool {
+            !Task.isCancelled && !mailbox.expired && draft.modelContext != nil &&
+                mailbox.checkingSend[draft.id]?.id == press.id
+        }
+        guard current(), draft.belongs(to: mailbox.client) else { return }
+        do {
+            try await mailbox.client.verifyIdentity()
+            guard current() else { return }
+            guard Date.now < press.undoUntil else { throw MailroomError.unavailable(retryAfter: nil) }
+            // The previous save may have finished while the identity check was running.
+            var confirmed = press
+            if let ref = draft.reference { confirmed.replaceDraft(ref, with: try draft.input(forSending: true)) }
+            try draft.beginSend(confirmed)
+            mailbox.checkingSend[draft.id] = nil
+        } catch {
+            guard current() else { return }
+            mailbox.checkingSend[draft.id] = nil
+            if isSessionFailure(error) { mailbox.expire(); return }
+            draft.problem = "The message wasn’t sent. Your draft is saved on this iPhone. Try sending again."
+            try? draft.modelContext?.save()
+            reopen(draft)
+        }
+    }
+
     func follow(_ draft: Draft, in mailbox: Mailbox, reopen: (Draft) -> Void) async {
-        guard let snapshot = draft.handoff, draft.belongs(to: mailbox.client), !mailbox.expired else { return }
-        guard let work = try? draft.operation() else { status = .unconfirmed; return }
+        guard let snapshot = draft.activeHandoff, draft.belongs(to: mailbox.client), !mailbox.expired else { return }
+        guard let work = try? JSONDecoder().decode(Handoff.self, from: snapshot) else { status = .unconfirmed; return }
         status = .working
         var failures = 0
         let client = mailbox.client
         func current() -> Bool {
-            !Task.isCancelled && !mailbox.expired && draft.modelContext != nil && draft.handoff == snapshot
+            !Task.isCancelled && !mailbox.expired && draft.modelContext != nil && draft.activeHandoff == snapshot
         }
+        var acknowledged = false
         while current() {
             do {
                 switch work {
@@ -35,33 +62,39 @@ final class Delivery {
                     return
                 case .save(let save):
                     let again = mailbox.newSaves.remove(save.id) == nil
-                    let saved = try await client.saveDraft(save, isAgain: again)
+                    let saved = try await client.saveDraft(save, isAgain: again, files: draft.uploads(for: save.input))
+                    acknowledged = true
                     guard current() else { return }
-                    if draft.forward?.files.isEmpty == false, let body = try? await client.body(saved) {
-                        guard current() else { return }
-                        draft.forward?.rebind(to: saved, body: body)
-                    }
-                    try draft.record(nil, reference: saved)
+                    let parts = try await draft.savedParts(save.input, at: saved, client: client)
+                    guard current() else { return }
+                    try draft.finish(saved, parts: parts)
                     return
                 case .undo(let press):
                     let restored = try await client.cancelSend(press.id)
+                    acknowledged = true
                     guard current() else { return }
-                    try draft.record(nil, reference: restored ?? draft.reference)
+                    if let restored, let input = press.input {
+                        let parts = try await draft.savedParts(input, at: restored, client: client)
+                        guard current() else { return }
+                        try draft.finish(restored, parts: parts)
+                    } else {
+                        try draft.record(nil, reference: restored ?? draft.reference)
+                    }
                     reopen(draft)
                     return
                 case .send(let press), .watch(let press, _):
                     let outgoing: Outgoing
-                    if case .watch = work {
+                    if case .watch(_, let filed) = work {
                         try await client.verifyIdentity()
                         if let scheduled = try await client.outbox().first(where: { $0.id == press.id.uuidString }) {
                             outgoing = scheduled
                         } else {
                             // A missing row alone doesn't tell acceptance from another device's Undo.
                             guard current() else { return }
-                            outgoing = try await client.send(press)
+                            outgoing = try await client.send(press.filed(as: filed))
                         }
                     } else {
-                        outgoing = try await client.send(press)
+                        outgoing = try await client.send(press, files: draft.uploads(for: press.input))
                     }
                     guard current() else { return }
                     guard outgoing.id == press.id.uuidString, outgoing.draft.account == draft.account else {
@@ -76,7 +109,7 @@ final class Delivery {
                         return
                     }
                     if case .send = work {
-                        try draft.record(.watch(press, outgoing.draft), reference: outgoing.draft)
+                        try draft.record(.watch(press, outgoing.draft), reference: draft.reference)
                         return
                     }
                     failures = 0
@@ -98,6 +131,8 @@ final class Delivery {
                     do { try await Task.sleep(for: delay) } catch { return }
                     continue
                 }
+                // Failure to read the filed parts cannot turn an accepted Undo back into a Send.
+                guard !acknowledged else { status = .unconfirmed; return }
                 let reason: String
                 switch error {
                 case MailroomError.refused(let message): reason = message
@@ -110,7 +145,20 @@ final class Delivery {
                     return
                 }
                 do {
-                    if case .discard = work {
+                    if case .save = work {
+                        let next = try draft.operation()
+                        mailbox.checkingSend[draft.id] = nil
+                        draft.precedingSave = nil
+                        draft.removeUnusedFiles()
+                        try draft.record(nil, reference: draft.reference, problem: reason)
+                        if case .discard = next {
+                            try draft.discard()
+                        } else if case .send = next {
+                            reopen(draft)
+                        } else {
+                            mailbox.failure = "Your draft is saved on this iPhone. " + reason
+                        }
+                    } else if case .discard = work {
                         try draft.record(nil, reference: draft.reference)
                         mailbox.failure = "Couldn’t delete the draft. It’s back in Drafts."
                     } else if case .undo(let press) = work {
@@ -121,7 +169,10 @@ final class Delivery {
                         try draft.record(nil, reference: draft.reference, problem: reason)
                         reopen(draft)
                     }
-                } catch { status = .unconfirmed }
+                } catch {
+                    draft.modelContext?.rollback()
+                    status = .unconfirmed
+                }
                 return
             }
         }

@@ -9,7 +9,7 @@ struct Inbox: View {
     private var offline: Bool { mailbox.connection == .offline }
     let disconnect: () -> Void
     @Query private var records: [Draft]
-    private var drafts: [Draft] { records.filter { $0.handoff == nil } }
+    private var drafts: [Draft] { records.filter { $0.editable && mailbox.checkingSend[$0.id] == nil } }
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scene
     private var selected: String? { mailbox.store.selected?.id }
@@ -82,17 +82,15 @@ struct Inbox: View {
             .listStyle(.plain)
             .accessibilityIdentifier("conversationList")
             .overlay(alignment: .bottom) {
-                if let change = mailbox.undoableTrash {
-                    Button("Undo Delete", systemImage: "arrow.uturn.backward") {
-                        withAnimation(.snappy) { mailbox.undoTrash(change) }
+                VStack(spacing: 0) {
+                    if let change = mailbox.undoableTrash {
+                        UndoButton("Undo Delete") {
+                            withAnimation(.snappy) { mailbox.undoTrash(change) }
+                        }
+                        .accessibilityHint("Move the deleted mail back to its original folder")
+                        .accessibilityIdentifier("undoTrash")
                     }
-                    .accessibilityHint("Move the deleted mail back to its original folder")
-                    .accessibilityIdentifier("undoTrash")
-                    .labelStyle(.titleAndIcon)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .padding(.bottom, 8)
-                    .transition(.scale(scale: 0.01, anchor: .bottom))
+                    if !showingDrafts && (width == .regular || selected == nil) { undoSend }
                 }
             }
             .animation(.snappy, value: mailbox.undoableTrash?.id)
@@ -127,6 +125,7 @@ struct Inbox: View {
                         do { try draft.discard() }
                         catch { mailbox.failure = "Couldn’t delete the draft. Try again." }
                     }
+                    .overlay(alignment: .bottom) { undoSend }
                 } else { ProgressView() }
             }
         } detail: {
@@ -137,6 +136,7 @@ struct Inbox: View {
                     close: closeReader
                 )
                 .id(selected)
+                .overlay(alignment: .bottom) { if width != .regular { undoSend } }
             } else if selected != nil && !offline {
                 ProgressView()
             } else {
@@ -147,7 +147,7 @@ struct Inbox: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if connected && !mailbox.expired {
                 VStack(spacing: 8) {
-                    ForEach(records.filter { $0.handoff != nil }) { draft in
+                    ForEach(records.filter { $0.handoff != nil || mailbox.checkingSend[$0.id] != nil }) { draft in
                         DeliveryBar(draft: draft, mailbox: mailbox) { restored in
                             if composer == nil { composer = restored }
                         }
@@ -190,6 +190,19 @@ struct Inbox: View {
         .alert("Couldn’t Update Mail", isPresented: Binding(
             get: { mailbox.failure != nil }, set: { if !$0 { mailbox.failure = nil } }
         )) { Button("OK") { mailbox.failure = nil } } message: { Text(mailbox.failure ?? "") }
+    }
+
+    @ViewBuilder
+    private var undoSend: some View {
+        if connected && !mailbox.expired {
+            VStack(spacing: 0) {
+                ForEach(records) { draft in
+                    if let press = mailbox.checkingSend[draft.id] ?? draft.undoablePress {
+                        UndoSendButton(draft: draft, press: press, mailbox: mailbox) { composer = draft }
+                    }
+                }
+            }
+        }
     }
 
     private func closeReader() {

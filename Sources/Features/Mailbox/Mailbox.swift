@@ -135,6 +135,7 @@ final class Mailbox {
     private(set) var revision = 0
     private(set) var outboxRevision = 0
     @ObservationIgnored var newSaves: Set<UUID> = []
+    var checkingSend: [UUID: SendPress] = [:]
     private var generation = 0
     enum Unsubscribe { case pending, done }
     var unsubscribe: [String: Unsubscribe] = [:]

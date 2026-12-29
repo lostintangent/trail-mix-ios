@@ -123,12 +123,22 @@ func oneSimulatedDeliveryCanBeRecoveredFromTrashAndJunkByReference() async throw
     let trash = try #require(folders.first { $0.role == .trash })
     let junk = try #require(folders.first { $0.role == .junk })
     let subject = "Demo delivery \(UUID().uuidString)"
-    let save = DraftSave(input: DraftInput(
-        account: account.id, to: [Address(email: account.address)], subject: subject, markdown: "Test delivery."))
-    let draft = try await client.saveDraft(save, isAgain: false)
-    let press = SendPress(draft: draft, pressedAt: .now)
-    _ = try await client.send(press)
-    _ = try await client.send(try roundTrip(press))
+    let notes = MailUpload(name: "Résumé.txt", type: "text/plain", data: Data("A note.\r\n".utf8))
+    let extra = MailUpload(name: "sample.bin", type: "application/octet-stream", data: Data([0, 13, 10, 255, 33]))
+    var input = DraftInput(account: account.id, to: [Address(email: account.address)], subject: subject,
+                           markdown: "Test delivery.", attachments: [.local(notes.id)])
+    let save = DraftSave(input: input)
+    let draft = try await client.saveDraft(save, isAgain: false, files: [notes])
+    let replay = try await client.saveDraft(try roundTrip(save), isAgain: true, files: [notes])
+    #expect(draft == replay)
+    let body = try await client.body(draft)
+    let part = try #require(body.attachments.first)
+    #expect(part.name == notes.name)
+    input.attachments = [.saved(draft, part.id), .local(extra.id)]
+    let press = SendPress(input: input, replaces: draft, pressedAt: .now)
+    let outgoing = try await client.send(press, files: [extra])
+    let retried = try await client.send(try roundTrip(press).filed(as: outgoing.draft))
+    #expect(retried.draft == outgoing.draft)
     let deadline = ContinuousClock.now + .seconds(35)
     var copies: [Message] = []
     repeat {
@@ -141,6 +151,14 @@ func oneSimulatedDeliveryCanBeRecoveredFromTrashAndJunkByReference() async throw
     } while copies.count < 2 && ContinuousClock.now < deadline
     try #require(copies.filter { $0.path == sent.path }.count == 1)
     try #require(copies.filter { $0.path == inbox.path }.count == 1)
+    for copy in copies {
+        let received = try await client.body(copy.id)
+        #expect(received.attachments.map(\.name) == [notes.name, extra.name])
+        for (part, file) in zip(received.attachments, [notes, extra]) {
+            let receivedData = try await client.attachment(part, in: copy.id)
+            #expect(receivedData == file.data)
+        }
+    }
     let moved = try await client.move(copies.map(\.id), to: .trash)
     try #require(moved.count == 2)
     #expect(moved.allSatisfy { $0.to.path == trash.path })

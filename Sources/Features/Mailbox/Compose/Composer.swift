@@ -54,7 +54,7 @@ struct Composer: View {
     @State private var completion: RecipientCompletion?
     @State private var showsCopies = false
     @State private var failed = false
-    @State private var connecting = false
+    @State private var attaching = false
     @State private var issue: String?
     @State private var confirmBlankSubject = false
 
@@ -66,7 +66,7 @@ struct Composer: View {
                 if let account = accounts.first(where: { $0.id == draft.account }) {
                     HStack {
                         Text("From").foregroundStyle(.secondary)
-                        if draft.parent == nil && draft.forward == nil && draft.reference == nil {
+                        if draft.parent == nil && draft.forward == nil && draft.reference == nil && draft.handoff == nil {
                             Menu {
                                 Picker("From", selection: binding(\.account)) {
                                     ForEach(accounts) { account in Text(account.address).tag(account.id) }
@@ -82,7 +82,6 @@ struct Composer: View {
                             Text(account.address).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer(minLength: 0)
-                        Circle().fill(account.color).frame(width: 10, height: 10)
                     }
                     .frame(minHeight: 46)
                     Divider()
@@ -116,7 +115,7 @@ struct Composer: View {
             .onChange(of: focus) { completion = nil }
             .padding(.horizontal, 20)
             .navigationTitle(draft.forward != nil ? "Forward" : draft.parent == nil ? "New Message" : "Reply")
-            .navigationSubtitle(failed ? "Not Saved" : connecting ? "Connecting…" : "")
+            .navigationSubtitle(failed ? "Not Saved" : attaching ? "Attaching…" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -129,6 +128,30 @@ struct Composer: View {
                         .menuIndicator(.hidden)
                     } else {
                         Button("Close", systemImage: "xmark", action: discard)
+                    }
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    AttachmentPicker(draft: draft, loading: $attaching) {
+                        focus = nil
+                        issue = nil
+                    } receive: { result in
+                        do {
+                            let files = try result.get()
+                            guard !files.isEmpty else { return }
+                            do {
+                                try draft.attach(files, in: context)
+                                draft.problem = nil
+                                failed = false
+                                focus = .message
+                            } catch let MailroomError.refused(reason) {
+                                issue = reason
+                            } catch { failed = true }
+                        } catch let MailroomError.refused(reason) {
+                            issue = reason
+                        } catch {
+                            issue = "Couldn’t open the selection. Check that the files are available and try again."
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -147,8 +170,8 @@ struct Composer: View {
                     }
                 }
             }
-            .disabled(connecting)
-            .interactiveDismissDisabled(failed || connecting)
+            .disabled(attaching)
+            .interactiveDismissDisabled(failed || attaching)
             .onAppear {
                 if !draft.cc.isEmpty { showsCopies = true }
                 focus = draft.to.isEmpty ? .to : .message
@@ -222,10 +245,59 @@ struct Composer: View {
                 .focused($focus, equals: .message)
                 .padding(.horizontal, -5)
                 .padding(.top, 5)
+            if draft.attachmentCount > 0 {
+                attachments
+            }
             if let original = draft.forward {
                 forwardedMessage(original)
             }
         }
+    }
+
+    private var attachments: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(draft.forward?.files ?? []) { file in
+                    attachment(file.name, size: file.size, image: false) {
+                        draft.forward?.files.removeAll { $0.id == file.id }
+                    }
+                }
+                ForEach(draft.attached) { file in
+                    attachment(file.name, size: file.size, image: file.type.hasPrefix("image/")) {
+                        draft.remove(file)
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .defaultScrollAnchor(.trailing, for: .sizeChanges)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func attachment(_ name: String, size: Int, image: Bool, remove: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: image ? "photo" : "doc").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Text(Int64(size), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 160, alignment: .leading)
+            Button {
+                remove()
+                issue = nil
+                draft.problem = nil
+                save()
+            } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Remove \(name)")
+        }
+        .padding(.leading, 12)
+        .padding(.vertical, 2)
+        .background(Color(.secondarySystemFill), in: .rect(cornerRadius: 14))
     }
 
     private func forwardedMessage(_ original: Forward) -> some View {
@@ -238,23 +310,6 @@ struct Composer: View {
                 MailDate(date: original.date)
             }
             Text(original.subject).foregroundStyle(.secondary)
-            if !original.files.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(original.files) { file in
-                            Button {
-                                draft.forward?.files.removeAll { $0.id == file.id }
-                                save()
-                            } label: {
-                                Label(file.name, systemImage: "xmark.circle.fill")
-                                    .foregroundStyle(Color.primary)
-                            }
-                            .accessibilityLabel("Remove \(file.name)")
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-            }
         }
         .lineLimit(1)
         .font(.subheadline)
@@ -292,7 +347,7 @@ struct Composer: View {
     }
 
     private func submit(sending: Bool) {
-        guard !connecting, draft.handoff == nil else { return }
+        guard !attaching, draft.editable, mailbox.checkingSend[draft.id] == nil else { return }
         let pressedAt = Date.now
         let input: DraftInput
         do {
@@ -323,37 +378,8 @@ struct Composer: View {
             } catch { failed = true }
             return
         }
-        connecting = true
-        focus = nil
-        issue = nil
-        let background = BackgroundTime()
-        Task {
-            defer {
-                background.end()
-                connecting = false
-            }
-            // No offline queue. Confirm the live Mailroom before recording the request.
-            do {
-                try await mailbox.client.verifyIdentity()
-                guard !mailbox.expired else { throw MailroomError.sessionChanged }
-            } catch {
-                if isSessionFailure(error) {
-                    mailbox.expire()
-                    issue = "Sign in again to send. Your draft is saved on this iPhone."
-                } else {
-                    issue = "Couldn’t connect. Your draft is saved. Tap Send again when you’re online."
-                }
-                return
-            }
-            guard Date.now.timeIntervalSince(pressedAt) < 10 else {
-                issue = "Connecting took too long. The message wasn’t sent. Tap Send to try again."
-                return
-            }
-            do {
-                try draft.beginSend(input, pressedAt: pressedAt)
-                dismiss()
-            } catch { failed = true }
-        }
+        mailbox.checkingSend[draft.id] = SendPress(input: input, replaces: draft.reference, pressedAt: pressedAt)
+        dismiss()
     }
 }
 
@@ -372,7 +398,14 @@ struct DraftList: View {
                         MailDate(date: draft.modifiedAt)
                     }
                     Text(draft.subject.isEmpty ? "(No Subject)" : draft.subject).lineLimit(1)
-                    Text(draft.markdown).foregroundStyle(.secondary).lineLimit(2)
+                    if !draft.markdown.isEmpty { Text(draft.markdown).foregroundStyle(.secondary).lineLimit(2) }
+                    if draft.attachmentCount > 0 {
+                        Label(draft.attached.first?.name ?? draft.forward?.files.first?.name ?? "Attachment",
+                              systemImage: "paperclip").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if let problem = draft.problem {
+                        Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.footnote)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)

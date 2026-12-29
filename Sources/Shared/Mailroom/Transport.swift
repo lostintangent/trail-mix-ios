@@ -38,13 +38,20 @@ final class Transport: Sendable {
         session.invalidateAndCancel()
     }
 
-    func request<each Value: Encodable>(_ name: String, _ values: repeat each Value) throws -> URLRequest {
+    func request<each Value: Encodable>(_ name: String, _ values: repeat each Value, files: [MailUpload] = []) throws -> URLRequest {
         var request = URLRequest(url: origin.appending(path: "api").appending(path: name))
         request.httpMethod = "POST"
         request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONEncoder().encode(Arguments(values: (repeat each values)))
+        let encoder = JSONEncoder()
+        encoder.userInfo[.uploadOrder] = files.map(\.id)
+        let args = try encoder.encode(Arguments(values: (repeat each values)))
+        if files.isEmpty {
+            request.httpBody = args
+        } else {
+            try request.attach(files, to: args)
+        }
         return request
     }
 

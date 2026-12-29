@@ -21,6 +21,8 @@ public final class Draft {
     // Optional so drafts written before Send was available remain ordinary, editable drafts.
     var reference: MessageRef?
     var handoff: Data?
+    var precedingSave: Data?
+    @Relationship(deleteRule: .cascade) var files: [DraftFile] = []
     var problem: String?
     @Transient var replyPreview: ReplyPreview?
 

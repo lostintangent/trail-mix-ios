@@ -24,7 +24,7 @@ nonisolated struct Forward: Codable {
         files = Self.files(in: body, source: original.id)
     }
 
-    private static func files(in body: MessageBody, source: MessageRef) -> [File] {
+    static func files(in body: MessageBody, source: MessageRef) -> [File] {
         let inline = Set((body.html ?? "").matches(of: /(?i)(?:^|["'(=;\s])cid:([^\s"'()<>&]+)/).map {
             let id = String($0.1)
             return (id.removingPercentEncoding ?? id).trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
@@ -32,16 +32,6 @@ nonisolated struct Forward: Codable {
         return body.attachments.compactMap { part in
             if let id = part.contentId, inline.contains(id) { return nil }
             return File(source: source, id: part.id, name: part.name, size: part.size)
-        }
-    }
-
-    mutating func rebind(to saved: MessageRef, body: MessageBody) {
-        var parts = Self.files(in: body, source: saved)
-        for index in files.indices {
-            let file = files[index]
-            if let match = parts.firstIndex(where: { $0.name == file.name && $0.size == file.size }) {
-                files[index] = parts.remove(at: match)
-            }
         }
     }
 

@@ -186,14 +186,17 @@ public struct MailroomClient: Sendable {
         return try await transport.bytes(at: origin.appending(path: "avatars").appending(path: key), access: access)
     }
 
-    public func saveDraft(_ save: DraftSave, isAgain: Bool) async throws -> MessageRef {
-        try await command("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain)
+    public func saveDraft(_ save: DraftSave, isAgain: Bool, files: [MailUpload] = []) async throws -> MessageRef {
+        try save.input.validate(files)
+        try await verifyIdentity()
+        let request = try transport.request("saveDraft", save.input, save.replaces, save.id.uuidString, isAgain, files: files)
+        return try await transport.answer(request, access: access)
     }
 
-    public func send(_ press: SendPress) async throws -> Outgoing {
+    public func send(_ press: SendPress, files: [MailUpload] = []) async throws -> Outgoing {
         try await verifyIdentity()
         // Compute elapsed time after the identity check, as close to the request as possible.
-        return try await transport.answer(transport.sendRequest(press), access: access)
+        return try await transport.answer(transport.sendRequest(press, files: files), access: access)
     }
 
     public func cancelSend(_ id: UUID) async throws -> MessageRef? {

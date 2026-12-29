@@ -38,11 +38,18 @@ struct DeliveryBar: View {
         let work = try? draft.operation()
         let waiting = delivery.status == .waiting
         ZStack {
-            if case .discard = work, delivery.status == .working {
-                Color.clear.frame(width: 0, height: 0)
-            } else {
+            Color.clear.frame(width: 0, height: 0)
+            if delivery.status == .unconfirmed || waiting {
+                bar(work, waiting: waiting)
+            } else if case .failed = delivery.status {
                 bar(work, waiting: waiting)
             }
+        }
+        .task(id: mailbox.checkingSend[draft.id]?.id) {
+            guard let press = mailbox.checkingSend[draft.id] else { return }
+            let background = BackgroundTime()
+            defer { background.end() }
+            await delivery.confirm(press, draft: draft, in: mailbox, reopen: reopen)
         }
         .onChange(of: mailbox.outboxRevision) {
             if case .watch = work { retry += 1 }
@@ -51,7 +58,7 @@ struct DeliveryBar: View {
         .onChange(of: phase) {
             if phase == .active && waiting { retry += 1 }
         }
-        .task(id: Run(operation: draft.handoff, retry: retry)) {
+        .task(id: Run(operation: draft.activeHandoff, retry: retry)) {
             let background: BackgroundTime?
             if case .watch = work { background = nil } else { background = BackgroundTime() }
             defer { background?.end() }
@@ -81,28 +88,15 @@ struct DeliveryBar: View {
                     ProgressView()
                     Text(waiting ? "Waiting to undo…" : "Undoing Send…")
                 } else {
-                    TimelineView(.periodic(from: .now, by: 1)) { tick in
-                        let seconds = Int(ceil(press.undoUntil.timeIntervalSince(tick.date)))
-                        HStack {
-                            Text(waiting ? "Reconnecting…" : "Sending…").font(.headline)
-                            Spacer()
-                            if seconds > 0 {
-                                Text(seconds, format: .number)
-                                    .monospacedDigit().foregroundStyle(.secondary)
-                                Button("Undo Send") { undo(press) }
-                                    .accessibilityIdentifier("undoSend")
-                            } else {
-                                ProgressView()
-                            }
-                        }
-                    }
+                    ProgressView()
+                    Text("Reconnecting…")
                 }
             } else if case .discard = work {
                 ProgressView()
                 Text("Waiting to delete draft…")
             } else {
                 ProgressView()
-                Text(waiting ? "Waiting to save…" : "Saving Draft…")
+                Text("Draft saved on this iPhone. Waiting to sync…")
             }
         }
         .buttonStyle(.glass)

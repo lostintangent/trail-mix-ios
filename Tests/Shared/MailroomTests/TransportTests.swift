@@ -176,3 +176,25 @@ private let origin = URL(string: "https://mail.example")!
     let fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: String])
     #expect(fields == ["in": "search", "text": "Café"])
 }
+
+@Test func newAttachmentsTravelByIndexAndMissingFilesNeverSend() throws {
+    let file = MailUpload(name: "a\"\r\nb.pdf", type: "text/plain\r\nOther: yes", data: Data([0, 255, 13, 10]))
+    #expect(file.name == "a___b.pdf")
+    #expect(file.type == "application/octet-stream")
+    let input = DraftInput(account: "a", to: [], subject: "", markdown: "", attachments: [.local(file.id)])
+    let press = SendPress(input: input, replaces: nil, pressedAt: .now)
+    let transport = Transport(origin: origin)
+    #expect(throws: MailroomError.invalidCall) { try transport.sendRequest(press) }
+    let removed = MailUpload(name: "removed.txt", type: "text/plain", data: Data([1]))
+    #expect(throws: MailroomError.invalidCall) { try transport.sendRequest(press, files: [file, removed]) }
+    #expect(throws: MailroomError.invalidCall) { try transport.sendRequest(press, files: [removed]) }
+    let request = try transport.sendRequest(press, files: [file])
+    #expect(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
+    let body = try #require(request.httpBody)
+    let text = String(decoding: body, as: UTF8.self)
+    #expect(text.contains(#"name="args""#))
+    #expect(text.contains(#"{"file":{"$file":0}}"#))
+    #expect(text.contains(#"name="file0"; filename="a___b.pdf""#))
+    #expect(!text.contains(file.id.uuidString))
+    #expect(body.range(of: file.data) != nil)
+}
