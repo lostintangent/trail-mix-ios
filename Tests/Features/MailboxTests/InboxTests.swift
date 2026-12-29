@@ -314,7 +314,7 @@ struct SampleMailbox: Decodable {
     func message(_ uid: Int, draft: Bool = false) throws -> Message {
         let json = #"""
         {"account":"a","path":"mail","uidValidity":1,"uid":\#(uid),"conversation":"c","date":"2026-10-02T01:01:01Z",
-         "from":{"email":"ada@example.org"},"to":[],"cc":[],"subject":"Trip","preview":"","flags":{"draft":\#(draft)}}
+         "from":{"email":"ada@example.org"},"to":[],"cc":[],"subject":"Trip","preview":"","hasAttachments":false,"flags":{"draft":\#(draft)}}
         """#
         return try JSONDecoder.mailroom().decode(Message.self, from: Data(json.utf8))
     }

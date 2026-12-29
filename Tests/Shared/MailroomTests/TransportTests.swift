@@ -112,14 +112,26 @@ private let origin = URL(string: "https://mail.example")!
     #expect(throws: MailroomError.invalidResponse) { try MailImage(data: Data([0]), type: "image/png;malformed") }
 }
 
-@Test func inlineImageIdentifiersDecodeFromTheWire() throws {
+@Test func onlyTheMailroomClassifiesInlineParts() throws {
     let data = Data(#"""
-    {"text":"hello","html":"<img src=\"cid:hello\">",
-     "attachments":[{"id":"1","contentId":"hello","type":"image/png","name":"Preview","size":412}]}
+    {"html":"<img src=\"cid:photo\">",
+     "attachments":[
+        {"id":"1","contentId":"logo","type":"image/png","name":"Signature","size":412,"inline":true},
+        {"id":"2","contentId":"photo","type":"image/png","name":"Photo","size":412,"inline":false},
+        {"id":"3","type":"application/pdf","name":"Invoice","size":981,"inline":false}
+     ]}
     """#.utf8)
     let body = try JSONDecoder.mailroom().decode(MessageBody.self, from: data)
-    #expect(body.html?.contains("cid:hello") == true)
-    #expect(body.attachments.first?.contentId == "hello")
+    #expect(body.attachments.first?.contentId == "logo")
+    #expect(body.files.map(\.id) == ["2", "3"])
+}
+
+@Test func filesFromOlderMailroomsStayAccessible() throws {
+    let data = Data(#"""
+    {"attachments":[{"id":"1","contentId":"photo","type":"image/png","name":"Photo","size":412}]}
+    """#.utf8)
+    let body = try JSONDecoder.mailroom().decode(MessageBody.self, from: data)
+    #expect(body.files.map(\.id) == ["1"])
 }
 
 @Test func oneRequestIncludesTheLastSaveAndKeepsItsPressThroughARetry() throws {
@@ -175,6 +187,14 @@ private let origin = URL(string: "https://mail.example")!
     #expect(try all.checked(page(nil)).within == nil)
     let fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: String])
     #expect(fields == ["in": "search", "text": "Café"])
+}
+
+@Test func filenamesStayWithinOnePathComponent() {
+    #expect(attachmentName("Menu options.csv") == "Menu options.csv")
+    #expect(attachmentName("Résumé.pdf") == "Résumé.pdf")
+    #expect(attachmentName("../a\\b:notes.txt") == ".._a_b_notes.txt")
+    #expect(attachmentName("..") == "Attachment")
+    #expect(attachmentName(" . ") == "Attachment")
 }
 
 @Test func newAttachmentsTravelByIndexAndMissingFilesNeverSend() throws {

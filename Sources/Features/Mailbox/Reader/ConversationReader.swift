@@ -157,10 +157,12 @@ struct ConversationReader: View {
         HStack(alignment: .top, spacing: 12) {
             Correspondent(address: message.from, client: client, avatar: message.avatar)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
+                HStack(spacing: 5) {
                     Text(message.from.displayName).font(.headline).foregroundStyle(Color.primary)
-                    Spacer()
+                    Spacer(minLength: 2)
+                    if message.hasAttachments { AttachmentIndicator() }
                     MailDate(date: message.date)
+                        .fixedSize()
                 }
                 if open {
                     Text(message.from.email)
@@ -238,7 +240,7 @@ private struct MessageContent: View {
                     Text(message.preview).textSelection(.enabled)
                     Text("Only a preview is available for this message.").foregroundStyle(.secondary).font(.footnote)
                 }
-                ForEach(content.attachments) { file in
+                ForEach(content.files) { file in
                     AttachmentButton(client: mailbox.client, message: message.id, file: file, expired: mailbox.expire)
                 }
             } else if failed {

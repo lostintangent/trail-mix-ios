@@ -1,5 +1,11 @@
 import Foundation
 
+package func attachmentName(_ name: String) -> String {
+    let unsafe = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\"/\\:"))
+    let cleaned = name.components(separatedBy: unsafe).joined(separator: "_").trimmingCharacters(in: .whitespaces)
+    return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "Attachment" : String(cleaned.prefix(255))
+}
+
 /// One new part of a draft. A saved part travels by its message and part ID instead.
 public struct MailUpload: Identifiable, Sendable {
     public static let byteLimit = 25 * 1_024 * 1_024
@@ -12,9 +18,7 @@ public struct MailUpload: Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String, type: String, data: Data) {
         self.id = id
-        let unsafe = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\"/\\"))
-        let cleaned = name.components(separatedBy: unsafe).joined(separator: "_").trimmingCharacters(in: .whitespaces)
-        self.name = cleaned.isEmpty ? "Attachment" : String(cleaned.prefix(255))
+        self.name = attachmentName(name)
         self.type = type.wholeMatch(of: /^[A-Za-z0-9.+_-]+\/[A-Za-z0-9.+_-]+$/) == nil
             ? "application/octet-stream" : type.lowercased()
         self.data = data

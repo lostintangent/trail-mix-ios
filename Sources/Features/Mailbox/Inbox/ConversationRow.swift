@@ -41,9 +41,7 @@ struct ConversationRow: View {
                     if row.flagged {
                         Image(systemName: "flag.fill").foregroundStyle(.yellow).font(.caption)
                     }
-                    if row.hasAttachments {
-                        Image(systemName: "paperclip").foregroundStyle(.secondary).font(.caption)
-                    }
+                    if row.hasAttachments { AttachmentIndicator() }
                     MailDate(date: row.date)
                 }
                 HStack(spacing: 5) {

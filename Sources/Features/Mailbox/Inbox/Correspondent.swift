@@ -72,6 +72,15 @@ struct Correspondent: View {
     }
 }
 
+struct AttachmentIndicator: View {
+    var body: some View {
+        Image(systemName: "paperclip")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Has attachments")
+    }
+}
+
 struct MailDate: View {
     let date: Date
 

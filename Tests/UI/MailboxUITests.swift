@@ -469,6 +469,7 @@ final class MailboxUITests: XCTestCase {
         invoice.tap()
         let forward = app.buttons["Forward"].firstMatch
         XCTAssertTrue(forward.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.images["Has attachments"].firstMatch.exists)
         capture("Invoice reader")
         forward.tap()
         let title = app.descendants(matching: .any)["subjectField"].firstMatch
@@ -751,12 +752,59 @@ final class MailboxUITests: XCTestCase {
         let image = app.webViews.images.firstMatch
         XCTAssertTrue(image.waitForExistence(timeout: 10))
         XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        capture("Inline photo")
-        let attachment = app.buttons["ridge.png"].firstMatch
+        let attachment = app.buttons["lake.png"].firstMatch
         XCTAssertTrue(attachment.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["Has attachments"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["ridge.png"].exists)
+        capture("Inline photo and attached photo")
         attachment.tap()
         XCTAssertTrue(app.otherElements["Image canvas"].firstMatch.waitForExistence(timeout: 8))
         capture("Photo")
+    }
+
+    func testPaperclipMarksOnlyTheReplyWithFiles() async throws {
+        let app = try await openDemo()
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 2) { app.buttons["Search"].firstMatch.tap() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("venue quote offsite")
+        let thread = app.descendants(matching: .any)["conversation.Venue quote for the offsite"].firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 8))
+        thread.tap()
+
+        // The newest reply has only a signature. The earlier one also has two files.
+        let logo = app.webViews.images.firstMatch
+        XCTAssertTrue(logo.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let quote = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Has attachments'")).firstMatch
+        if !quote.isHittable { app.swipeUp() }
+        XCTAssertTrue(quote.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(quote.label.contains("Quote Q-3184 for the offsite"))
+        XCTAssertEqual(app.images.matching(identifier: "Has attachments").count, 1)
+        XCTAssertFalse(app.buttons["logo.png"].exists)
+        let pdf = app.buttons["Q-3184.pdf"].firstMatch
+        XCTAssertFalse(pdf.exists)
+        capture("Collapsed reply with files")
+        quote.tap()
+        let menu = app.buttons["Menu options.csv"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        // The older reply's HTML takes its full height after its signature loads.
+        app.swipeUp()
+        XCTAssertTrue(app.webViews.images.element(boundBy: 1).waitForExistence(timeout: 8))
+        if !menu.isHittable { app.swipeUp() }
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(pdf.exists)
+        XCTAssertFalse(app.buttons["logo.png"].exists)
+        capture("Files below the signature")
+        menu.tap()
+        XCTAssertTrue(app.staticTexts["Buffet lunch"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["31"].firstMatch.exists)
+        capture("CSV in Quick Look")
+        app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"].firstMatch.tap()
+        XCTAssertTrue(pdf.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        pdf.tap()
+        XCTAssertTrue(app.navigationBars["Q-3184"].firstMatch.waitForExistence(timeout: 10))
+        capture("PDF in Quick Look")
     }
 
     private func mailboxesWithOneDraft(_ app: XCUIApplication) -> XCUIElement {
@@ -792,20 +840,28 @@ final class MailboxUITests: XCTestCase {
         let choices = app.buttons.matching(identifier: "recipientSuggestion")
         XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 6))
         XCTAssertGreaterThan(choices.count, 2)
-        capture("People")
         let list = app.scrollViews["recipientSuggestions"].firstMatch
         XCTAssertTrue(list.exists)
         XCTAssertGreaterThanOrEqual(list.frame.minY, to.frame.maxY)
-        if app.keyboards.firstMatch.exists {
+        if app.keyboards.firstMatch.waitForExistence(timeout: 4) {
             XCTAssertLessThanOrEqual(list.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
         }
+        capture("People")
+        // The Mailroom ranks contacts by correspondence. The last address changes as mail arrives.
+        let last = choices.element(boundBy: choices.count - 1)
+        XCTAssertGreaterThan(last.frame.midY, list.frame.maxY)
         list.swipeUp()
-        let last = choices.matching(NSPredicate(format: "label CONTAINS %@", "hana@example.org")).firstMatch
-        XCTAssertTrue(last.exists)
-        XCTAssertTrue(list.frame.contains(CGPoint(x: last.frame.midX, y: last.frame.midY)))
-        last.tap()
+        let bounds = list.frame
+        let center = CGPoint(x: last.frame.midX, y: last.frame.midY)
+        XCTAssertTrue(bounds.contains(center))
+        let selected = last.label
+        capture("End of suggestions")
+        // Tap the point the user sees, without letting XCTest scroll the list again.
+        list.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: center.x - bounds.minX, dy: center.y - bounds.minY)).tap()
         XCTAssertTrue(choices.firstMatch.waitForNonExistence(timeout: 4))
-        XCTAssertTrue(pill("hana@example.org", in: app).exists)
+        let email = try XCTUnwrap(app.buttons["recipientPill.To"].firstMatch.value as? String)
+        XCTAssertTrue(email.contains("@") && selected.contains(email))
     }
 
     func testCompleteRecipients() async throws {
@@ -1237,7 +1293,10 @@ final class MailboxUITests: XCTestCase {
         let menu = app.buttons["Mailboxes"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 12))
         menu.tap()
-        app.buttons["Sent"].firstMatch.tap()
+        let sent = app.buttons["Sent"].firstMatch
+        XCTAssertTrue(sent.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        sent.tap()
+        XCTAssertTrue(app.staticTexts["Sent"].firstMatch.waitForExistence(timeout: 5))
         let row = app.descendants(matching: .any)["conversation." + title].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["undoSend"].exists)

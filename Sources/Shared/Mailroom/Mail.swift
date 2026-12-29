@@ -58,6 +58,7 @@ public struct Message: Decodable, Identifiable, Sendable {
     public let subject: String
     public let date: Date
     public let preview: String
+    public let hasAttachments: Bool
     public let avatar: String?
 }
 
@@ -93,6 +94,9 @@ public struct MessageBody: Decodable, Sendable {
     public let headers: [[String]]?
     public let unsubscribe: String?
 
+    /// Older Mailrooms omit inline. Keep their files accessible until the server can classify them.
+    public var files: [Attachment] { attachments.filter { $0.inline != true } }
+
     public var replyAddresses: [Address] {
         guard let pair = headers?.first(where: { $0.first?.lowercased() == "reply-to" }),
               pair.count == 2 else { return [] }
@@ -105,6 +109,7 @@ public struct MessageBody: Decodable, Sendable {
         public let type: String
         public let size: Int
         public let contentId: String?
+        public let inline: Bool?
     }
 }
 

@@ -67,7 +67,7 @@ import Testing
     let draft = Message(flags: .init(draft: true), account: previous.account, path: "Drafts",
                         uidValidity: 1, uid: 42, conversation: thread.summary.id, from: previous.from,
                         to: previous.to, cc: [], subject: "Edited subject", date: previous.date.addingTimeInterval(60),
-                        preview: "Discard this text", avatar: nil)
+                        preview: "Discard this text", hasAttachments: false, avatar: nil)
     var row = thread.summary
     row.date = draft.date
     row.subject = draft.subject
