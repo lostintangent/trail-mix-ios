@@ -90,7 +90,7 @@ struct OAuthService: Sendable {
 
     // Bump this version when the registration metadata changes. Only a public ID goes in preferences.
     private static func registrationKey(origin: URL, issuer: URL) -> String {
-        "OAuth.client.v2.\(origin.absoluteString).\(issuer.absoluteString)"
+        "OAuth.client.v3.\(origin.absoluteString).\(issuer.absoluteString)"
     }
 
     func forgetRegistration() throws {

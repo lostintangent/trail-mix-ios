@@ -3,8 +3,9 @@ import Foundation
 
 /// A single, browser-bound authorization request. Only the browser ever sees the one-time PIN.
 public struct SignIn: Sendable {
-    public static let scheme = "mx.trl.trailmix"
-    static let callback = "\(scheme):/oauth/callback"
+    package static let callbackHost = "app.trl.mx"
+    package static let callbackPath = "/oauth/callback"
+    static let callback = "https://\(callbackHost)\(callbackPath)"
     let url: URL
     private let state: String
     private let verifier: String

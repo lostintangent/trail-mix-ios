@@ -76,7 +76,7 @@ struct ConnectMailbox: View {
             #endif
             let client = try await SignIn.connect(at: address) { url in
                 try await browser.authenticate(
-                    using: url, callback: .customScheme(SignIn.scheme),
+                    using: url, callback: .https(host: SignIn.callbackHost, path: SignIn.callbackPath),
                     preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
             }
             connected(client)

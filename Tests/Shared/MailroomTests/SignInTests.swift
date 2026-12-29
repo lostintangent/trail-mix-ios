@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import Synchronization
 import Testing
@@ -37,22 +38,33 @@ private func exampleService() throws -> OAuthService {
     let items = try #require(components.queryItems)
     let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
     #expect(query["resource"] == service.origin.absoluteString)
-    #expect(query["redirect_uri"] == "mx.trl.trailmix:/oauth/callback")
+    #expect(query["redirect_uri"] == "https://app.trl.mx/oauth/callback")
     #expect(query["code_challenge_method"] == "S256")
     #expect(query["code_challenge"]?.count == 43)
     #expect(query["code_verifier"] == nil)
     let state = try #require(query["state"])
     let callback = SignIn.callback + "?state=" + state
     let valid = try #require(URL(string: callback + "&code=example"))
+    let browser = ASWebAuthenticationSession.Callback.https(host: SignIn.callbackHost, path: SignIn.callbackPath)
+    #expect(browser.matchesURL(valid))
     #expect(try request.authorizationCode(from: valid) == "example")
+    for address in ["mx.trl.trailmix:/oauth/callback", "https://mail.example.com/oauth/callback",
+                    "https://app.trl.mx/oauth/other"] {
+        let url = try #require(URL(string: "\(address)?state=\(state)&code=one"))
+        #expect(!browser.matchesURL(url))
+        #expect(throws: MailroomError.invalidResponse) { try request.authorizationCode(from: url) }
+    }
     let second = try SignIn(service: service)
     #expect(throws: MailroomError.invalidResponse) { try second.authorizationCode(from: valid) }
     let denied = try #require(URL(string: callback + "&error=access_denied"))
     #expect(throws: MailroomError.authorizationDenied) { try request.authorizationCode(from: denied) }
-    for malformed in [SignIn.callback + "?state=unrelated&error=invalid_client",
+    // The system matcher can accept URL variants. The exchange requires the exact registered URI.
+    for malformed in ["http://app.trl.mx/oauth/callback?state=\(state)&code=one",
+                      "https://app.trl.mx/oauth/callback/?state=\(state)&code=one",
+                      SignIn.callback + "?state=unrelated&error=invalid_client",
                       callback + "&error=invalid_client&code=one", callback + "&error=invalid_client&error=access_denied",
                       callback + "&code=one&code=two", callback + "&state=b&code=b",
-                      callback + "&code=one#fragment", "mx.trl.trailmix://oauth/callback?state=\(state)&code=one"] {
+                      callback + "&code=one#fragment", "https://app.trl.mx:443/oauth/callback?state=\(state)&code=one"] {
         let url = try #require(URL(string: malformed))
         #expect(throws: MailroomError.invalidResponse) { try request.authorizationCode(from: url) }
     }
@@ -107,6 +119,15 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
             var buffer = [UInt8](repeating: 0, count: 4096)
             let count = stream.read(&buffer, maxLength: buffer.count)
             let fields = String(decoding: buffer.prefix(max(count, 0)), as: UTF8.self).split(separator: "&")
+            let redirects = fields.filter { $0.hasPrefix("redirect_uri=") }.map {
+                String($0.dropFirst("redirect_uri=".count)).removingPercentEncoding
+            }
+            if fields.contains("grant_type=authorization_code") {
+                #expect(redirects == [SignIn.callback])
+            } else {
+                #expect(fields.contains("grant_type=refresh_token"))
+                #expect(redirects.isEmpty)
+            }
             if fields.contains("client_id=forgotten") {
                 status = 401
                 body = #"{"error":"unauthorized_client"}"#
@@ -156,7 +177,7 @@ private final class AccessStub: URLProtocol, @unchecked Sendable {
 // These tests exercise the same deployment's cached registration.
 @Suite(.serialized)
 struct AccessRegistration {
-    private let key = "OAuth.client.v2.https://mail.example.https://example.cloudflareaccess.com"
+    private let key = "OAuth.client.v3.https://mail.example.https://example.cloudflareaccess.com"
 
     private func connection() throws -> Transport {
         let configuration = URLSessionConfiguration.ephemeral
@@ -164,10 +185,38 @@ struct AccessRegistration {
         return Transport(origin: try SignIn.deployment("mail.example"), configuration: configuration)
     }
 
+    @Test func httpsSignInRegistersOnceWithoutReusingTheSchemeClient() async throws {
+        let defaults = UserDefaults.standard
+        let previous = "OAuth.client.v2.https://mail.example.https://example.cloudflareaccess.com"
+        defaults.set("scheme-only", forKey: previous)
+        defaults.removeObject(forKey: key)
+        defer {
+            defaults.removeObject(forKey: previous)
+            defaults.removeObject(forKey: key)
+        }
+
+        let service = try await OAuthService.discover(through: connection())
+        #expect(service.clientID == "example")
+        #expect(defaults.string(forKey: key) == service.clientID)
+        #expect(defaults.string(forKey: previous) == "scheme-only")
+        defaults.set("cached", forKey: key)
+        let next = try await OAuthService.discover(through: connection())
+        #expect(next.clientID == "cached")
+
+        // A grant saved before the upgrade still refreshes with the client that obtained it.
+        let store = try storedGrant(clientID: "scheme-only")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccessStub.self]
+        let restored = try await MailroomClient.restore(from: store, configuration: configuration)
+        #expect(restored != nil)
+        #expect(try store.read()?.clientID == "scheme-only")
+        #expect(defaults.string(forKey: key) == "cached")
+    }
+
     @Test(arguments: ["error=invalid_client", "error=unauthorized_client", "code=first"])
     @MainActor func forgottenClientGetsOneFreshAuthorization(first: String) async throws {
         let defaults = UserDefaults.standard
-        let other = "OAuth.client.v2.https://other.example.https://example.cloudflareaccess.com"
+        let other = "OAuth.client.v3.https://other.example.https://example.cloudflareaccess.com"
         defaults.set("other", forKey: other)
         defaults.set("forgotten", forKey: key)
         defer {
@@ -272,13 +321,14 @@ private final class MemoryStore: SessionStore, Sendable {
     func clear() { value.withLock { $0 = nil } }
 }
 
-private func storedGrant(cache: String = "example", origin: String = "mail.example") throws -> MemoryStore {
+private func storedGrant(cache: String = "example", origin: String = "mail.example",
+                         clientID: String = "example") throws -> MemoryStore {
     let issuer = try SignIn.deployment("example.cloudflareaccess.com")
     let endpoints = OAuthService.Endpoints(issuer: issuer, authorizationEndpoint: issuer.appending(path: "authorize"),
         registrationEndpoint: issuer.appending(path: "register"), tokenEndpoint: issuer.appending(path: "token"),
         revocationEndpoint: issuer.appending(path: "revoke"))
     let record = SavedSession(origin: try SignIn.deployment(origin), cache: cache, endpoints: endpoints,
-                              clientID: "example", accessToken: "expired", refreshToken: "test-refresh",
+                              clientID: clientID, accessToken: "expired", refreshToken: "test-refresh",
                               expires: .distantPast)
     let store = MemoryStore()
     try store.write(record)

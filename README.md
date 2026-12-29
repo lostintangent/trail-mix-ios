@@ -4,7 +4,9 @@ A native iPhone companion to [Trail Mix](https://github.com/lostintangent/trail-
 
 ## Connect
 
-Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address of another Trail Mix deployment. The server must enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and accept `mx.trl.trailmix:/oauth/callback`. Complete sign-in in the system browser sheet. The app stores the grant in this iPhone’s Keychain. On relaunch the latest Inbox page appears with its saved sender pictures. You can filter, select mail and switch folders immediately. The app checks your sign-in in the background before fetching message bodies or sending changes. If you tap Undo Delete before that check finishes, the move never leaves your phone. If the connection fails, unsent changes roll back and the saved Inbox remains available for reading previews. Reconnect and tap **Try Again** to resume. When the grant expires, sign in again.
+Choose **Sign In** for the prefilled `trl.mx` server or enter the HTTPS address of another Trail Mix deployment. The server must enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) and allow the exact redirect URI `https://app.trl.mx/oauth/callback`. Every deployment uses this address to return to the app. Complete sign-in in the system browser sheet. The app stores the grant in this iPhone’s Keychain.
+
+On relaunch the latest Inbox page appears with its saved sender pictures. You can filter, select mail and switch folders immediately. The app checks your sign-in in the background before fetching message bodies or sending changes. If you tap Undo Delete before that check finishes, the move never leaves your phone. If the connection fails, unsent changes roll back and the saved Inbox remains available for reading previews. Reconnect and tap **Try Again** to resume. When the grant expires, sign in again.
 
 **Sign Out** removes the saved Inbox, sender pictures and grant from the phone and attempts to revoke the grant on the server. Your local drafts stay on this phone and reappear only when you sign in to the same Mailroom.
 
@@ -31,6 +33,8 @@ Sending requires a live connection. The app checks the Mailroom before submittin
 ## Run
 
 Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select an iPhone simulator. Reading mail requires a Trail Mix deployment with Managed OAuth enabled.
+
+For device builds, Xcode needs a provisioning profile with Associated Domains. The publisher’s site association file must list the signed app’s identifier under `webcredentials` for iOS to return the sign-in to the app.
 
 Run `swift test` to check the Mailroom types, inbox and draft store. Use Product → Test in Xcode on iPhone Duo for the full UI suite, including terminating and relaunching the app mid-reply. See [AGENTS.md](AGENTS.md) for project conventions and mail safety.
 
