@@ -1150,6 +1150,39 @@ final class MailboxUITests: XCTestCase {
         XCTAssertEqual(body.value as? String, "Meet at the north gate.")
     }
 
+    func testEmailLinksOpenTheComposerAndPreserveDraftsAcrossLaunches() async throws {
+        let app = try await openDemo()
+        let link = try XCTUnwrap(URL(string: "mailto:sam+plans@example.org?cc=pat%40example.org&subject=Trail%20plans&body=Lunch%20%26%20a%20walk"))
+        app.open(link)
+        let subject = app.descendants(matching: .any)["subjectField"].firstMatch
+        let message = app.textViews["messageBody"].firstMatch
+        XCTAssertTrue(subject.waitForExistence(timeout: 12))
+        XCTAssertEqual(subject.value as? String, "Trail plans")
+        XCTAssertEqual(message.value as? String, "Lunch & a walk")
+        XCTAssertTrue(pill("sam+plans@example.org", in: app).exists)
+        XCTAssertTrue(pill("pat@example.org", in: app, field: "Cc").exists)
+        XCTAssertTrue(app.buttons["sendMessage"].firstMatch.isEnabled)
+        capture("Email link")
+        message.tap()
+        message.typeText("!")
+        let edited = try XCTUnwrap(message.value as? String)
+        XCTAssertTrue(edited.contains("!"))
+        let other = try XCTUnwrap(URL(string: "mailto:new@example.org?subject=Another%20plan"))
+        // XCTest opens the URL by launching the app again. The edited message must survive.
+        app.terminate()
+        app.open(other)
+        XCTAssertTrue(pill("new@example.org", in: app).waitForExistence(timeout: 12))
+        XCTAssertEqual(subject.value as? String, "Another plan")
+        app.buttons["Close"].firstMatch.tap()
+        mailboxesWithOneDraft(app).tap()
+        app.buttons["Drafts"].firstMatch.tap()
+        let saved = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Trail plans'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertEqual(message.value as? String, edited)
+    }
+
     func testAttachmentChoices() async throws {
         let app = try await openDemo()
         app.buttons["Compose"].firstMatch.tap()

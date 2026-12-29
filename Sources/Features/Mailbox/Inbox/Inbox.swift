@@ -5,6 +5,7 @@ import SwiftUI
 
 struct Inbox: View {
     @Bindable var mailbox: Mailbox
+    @Binding var mailLink: MailLink?
     private var connected: Bool { mailbox.connection == .ready }
     private var offline: Bool { mailbox.connection == .offline }
     let disconnect: () -> Void
@@ -23,8 +24,9 @@ struct Inbox: View {
     @State private var searchPresented = false
     @State private var pendingArea: SearchArea?
 
-    init(mailbox: Mailbox, disconnect: @escaping () -> Void) {
+    init(mailbox: Mailbox, mailLink: Binding<MailLink?>, disconnect: @escaping () -> Void) {
         self.mailbox = mailbox
+        _mailLink = mailLink
         self.disconnect = disconnect
         _records = Query(Draft.matching(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache))
     }
@@ -177,8 +179,11 @@ struct Inbox: View {
         .task(id: connected ? scene : nil) {
             if connected && scene == .active { await mailbox.watch() }
         }
+        .onChange(of: readyLink?.id, initial: true) {
+            if composer == nil { openLink() }
+        }
         .sheet(item: $composer) { draft in
-            if connected { Composer(draft: draft, mailbox: mailbox) }
+            if connected { Composer(draft: draft, mailbox: mailbox, mailLink: $mailLink, openLink: openLink) }
             else { ProgressView() }
         }
         .environment(mailbox.avatars)
@@ -218,6 +223,23 @@ struct Inbox: View {
         guard let draft = records.first(where: { $0.conversation == row.id && $0.replyPreview != nil }),
               case .discard = try? draft.operation(), let preview = draft.replyPreview else { return row }
         return preview.removing(draft.reference, from: row)
+    }
+
+    // A cold launch can receive the URL before the saved Mailroom has verified its identity.
+    private var readyLink: MailLink? {
+        connected && !mailbox.expired && !mailbox.accounts.isEmpty ? mailLink : nil
+    }
+
+    private func openLink() {
+        guard let link = readyLink else { return }
+        mailLink = nil
+        guard let account = mailbox.accounts.first(where: { $0.id == mailbox.scope.account }) ?? mailbox.accounts.first else { return }
+        let draft = Draft(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache, account: account.id)
+        draft.to = link.to
+        draft.cc = link.cc
+        draft.subject = link.subject
+        draft.markdown = link.body
+        composer = draft
     }
 
     private func compose(_ message: Message?, all: Bool, replyTo: [Address] = []) {

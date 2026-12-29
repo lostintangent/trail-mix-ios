@@ -47,6 +47,8 @@ private struct RecipientPills: View {
 struct Composer: View {
     let draft: Draft
     let mailbox: Mailbox
+    @Binding var mailLink: MailLink?
+    let openLink: () -> Void
     private var accounts: [Account] { mailbox.accounts }
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -57,6 +59,7 @@ struct Composer: View {
     @State private var attaching = false
     @State private var issue: String?
     @State private var confirmBlankSubject = false
+    @State private var confirmLink = false
 
     private enum Field { case to, cc, subject, message }
 
@@ -172,6 +175,19 @@ struct Composer: View {
             }
             .disabled(attaching)
             .interactiveDismissDisabled(failed || attaching)
+            .onChange(of: attaching ? nil : mailLink?.id, initial: true) {
+                if !attaching, mailLink != nil { confirmLink = true }
+            }
+            .alert("Open Email Link?", isPresented: $confirmLink) {
+                Button("Open New Message") {
+                    if draft.modelContext != nil || draft.hasBody || !draft.subject.isEmpty ||
+                        !draft.to.isEmpty || !draft.cc.isEmpty || draft.forward != nil { save() }
+                    if failed { mailLink = nil } else { openLink() }
+                }
+                Button("Keep Writing", role: .cancel) { mailLink = nil }
+            } message: {
+                Text("Your current message will stay in Drafts on this iPhone.")
+            }
             .onAppear {
                 if !draft.cc.isEmpty { showsCopies = true }
                 focus = draft.to.isEmpty ? .to : .message

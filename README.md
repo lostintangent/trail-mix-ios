@@ -24,6 +24,8 @@ The reader shows plain text and uses the web app’s HTML sanitizer and layout s
 
 ## Write and send
 
+When iOS opens an email link in Trail Mix, review the recipients, subject and message before you send. If you’re already writing, you can keep working or open the new message and leave the first one in Drafts. Trail Mix rejects links that include Bcc recipients.
+
 Choose **Compose**, **Reply**, **Forward** or **Mailboxes → Drafts**. Forward keeps the original message, including its inline images, below your note. Tap the **paperclip** and choose **Photo Library** for photos and videos or **Attach Files** for documents. You can select several at a time. A message can have up to 100 attachments, with up to 25 MB of new files per save or send. Swipe across the files below the message to review their names and sizes. Tap the × on a file to leave it out.
 
 Start typing a name or email in To or Cc. Tap a suggestion or press Return to accept the first one. Each completed recipient appears as a pill. Tap its × to remove it, or press Delete in an empty field to remove the last pill. When no suggestions are showing, Next or Return moves to the next visible field and keeps the keyboard open. You can also enter addresses separated by commas. Suggestions come from the same Mailroom history as the web app and show a picture when the Mailroom supplies one.
@@ -35,6 +37,8 @@ Tap the blue **↑** to send. Review the From, To and Cc fields first. The compo
 Sending requires a live connection. The app checks the Mailroom before submitting a message, saves the request on the device, and uses its original identifier to recover an interrupted request. The Mailroom handles delivery even when you leave the app. If your session lapses, sign back into the same Mailroom to resume. You can’t schedule a later delivery from the app yet.
 
 ## Run
+
+To appear under **Settings → Apps → Default Apps → Email**, the installed build must be signed with Apple’s [Default Mail Client entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.mail-client). The developer team’s Account Holder can [request access](https://developer.apple.com/contact/request/default-mail-client) for the app’s bundle ID. Once approved, enable the capability for the App ID, refresh the provisioning profile and set `com.apple.developer.mail-client` to true in the app’s entitlements. Ordinary builds register `mailto:` without requiring this approval.
 
 Open `TrailMix.xcworkspace` in Xcode 27.3, choose the TrailMix scheme and select an iPhone simulator. Reading mail requires a Trail Mix deployment with Managed OAuth enabled.
 

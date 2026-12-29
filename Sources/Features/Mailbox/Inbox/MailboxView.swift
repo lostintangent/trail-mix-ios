@@ -10,6 +10,8 @@ public struct MailboxView: View {
     private enum Phase { case opening, ready, offline, signingOut }
     @State private var phase = Phase.opening
     @State private var storageError = false
+    @State private var mailLink: MailLink?
+    @State private var linkError: String?
     @Environment(\.scenePhase) private var scene
 
     public init(cache: InboxCache? = nil) { self.cache = cache }
@@ -19,7 +21,7 @@ public struct MailboxView: View {
             if phase == .signingOut {
                 ProgressView("Signing Out…")
             } else if let mailbox {
-                Inbox(mailbox: mailbox, disconnect: signOut)
+                Inbox(mailbox: mailbox, mailLink: $mailLink, disconnect: signOut)
                     .id(ObjectIdentifier(mailbox))
                     .safeAreaInset(edge: .bottom) {
                         if phase == .offline {
@@ -48,6 +50,19 @@ public struct MailboxView: View {
         .task(id: phase) {
             if phase == .opening { await restore() }
         }
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "mailto", phase != .signingOut else { return }
+            do {
+                mailLink = try MailLink(url)
+            } catch MailLink.Problem.blindCopies {
+                linkError = "This link includes Bcc recipients. Trail Mix can only open links with To and Cc recipients."
+            } catch {
+                linkError = "Check the addresses and fields in the email link."
+            }
+        }
+        .alert("Couldn’t Open Email Link", isPresented: Binding(
+            get: { linkError != nil }, set: { if !$0 { linkError = nil } }
+        )) { Button("OK") { linkError = nil } } message: { Text(linkError ?? "") }
         .task(id: badgeCount) {
             guard let count = badgeCount else { return }
             let center = UNUserNotificationCenter.current()
@@ -81,6 +96,7 @@ public struct MailboxView: View {
     }
 
     private func signOut() {
+        mailLink = nil
         let previous = phase
         phase = .signingOut
         Task {
