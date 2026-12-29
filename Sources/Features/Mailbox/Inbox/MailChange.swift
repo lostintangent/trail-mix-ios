@@ -9,15 +9,17 @@ final class MailChange: Identifiable {
     let scope: MailScope
     let rows: [InboxItem]
     let ids: Set<String>
+    let openedID: String?
     var undoRequested = false
     @ObservationIgnored var trashed: [MessageRef] = []
     @ObservationIgnored var work: Task<Void, Never>?
     @ObservationIgnored var opening: Task<[Message], Error>?
 
-    init(_ action: MailAction, scope: MailScope, rows: [InboxItem]) {
+    init(_ action: MailAction, scope: MailScope, rows: [InboxItem], openedID: String? = nil) {
         self.action = action
         self.scope = scope
         self.rows = rows
+        self.openedID = openedID
         ids = Set(rows.map(\.id))
     }
 }
@@ -26,13 +28,11 @@ extension Mailbox {
     // Only a deliberate selection reads mail. Rebuilding the reader after a hint, a fold or
     // Mark as Unread must never enqueue another change. Share the first snapshot with the reader.
     func openConversation(_ id: String) {
-        guard !expired, store.selected?.id != id, let item = items.first(where: { $0.id == id }),
+        guard !expired, connection != .offline, store.selected?.id != id, let item = items.first(where: { $0.id == id }),
               case .conversation = item else { return }
         store.selected = item
         guard item.isUnread else { return }
-        let change = MailChange(.mark(.seen(true)), scope: scope, rows: [item])
-        change.opening = Task { try await client.conversation(id) }
-        apply(change)
+        apply(MailChange(.mark(.seen(true)), scope: scope, rows: [item], openedID: id))
     }
 
     func conversation(_ id: String) async throws -> [Message] {
@@ -48,7 +48,7 @@ extension Mailbox {
 
     @discardableResult
     func perform(_ action: MailAction, on rows: [InboxItem]) -> Bool {
-        guard !expired, !rows.isEmpty else { return false }
+        guard !expired, connection != .offline, !rows.isEmpty else { return false }
         let change = MailChange(action, scope: scope, rows: rows)
         if case .trash = action {
             recentTrash.append(change)
@@ -64,16 +64,27 @@ extension Mailbox {
     func undoTrash(_ change: MailChange) {
         guard !expired, change === undoableTrash else { return }
         recentTrash.removeAll { $0 === change }
+        if connection == .checking {
+            store.reject(change)
+            return
+        }
         change.undoRequested = true
         // An in-flight move will reverse its own receipts as soon as it answers.
         if !store.pending.contains(where: { $0 === change }) { apply(change) }
     }
 
     private func apply(_ change: MailChange) {
+        store.begin(change)
+        if connection == .ready { start(change) }
+    }
+
+    func start(_ change: MailChange) {
+        if let id = change.openedID {
+            change.opening = Task { try await client.conversation(id) }
+        }
         let knownFolders = folders
         // Preserve tap order on overlapping selections. Unrelated rows can proceed independently.
-        let earlier = store.pending.filter { !$0.ids.isDisjoint(with: change.ids) }.compactMap(\.work)
-        store.begin(change)
+        let earlier = store.pending.prefix { $0 !== change }.filter { !$0.ids.isDisjoint(with: change.ids) }.compactMap(\.work)
         change.work = Task {
             for operation in earlier { await operation.value }
             guard !expired else { return }

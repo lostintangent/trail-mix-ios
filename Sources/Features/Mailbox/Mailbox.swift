@@ -89,8 +89,13 @@ struct MailScope: Equatable {
 
 @Observable
 final class Mailbox {
+    enum Connection { case checking, ready, offline }
+    private(set) var connection: Connection
     let client: MailroomClient
     private let cache: InboxCache?
+    #if os(iOS)
+    let avatars: AvatarStore
+    #endif
     var scope: MailScope {
         get { store.scope }
         set {
@@ -139,10 +144,32 @@ final class Mailbox {
     init(client: MailroomClient, cache: InboxCache? = nil, page: InboxPage? = nil) {
         self.client = client
         self.cache = cache
+        connection = page == nil ? .ready : .checking
+        #if os(iOS)
+        avatars = AvatarStore(inbox: cache, client: client)
+        #endif
         if let page {
             accounts = page.accounts
             folders = page.folders
             store = MailStore(inbox: page.rows)
+            loadState = .ready
+        }
+    }
+
+    // Launch uses the same list and pending gestures as a refresh. Only the requests wait.
+    func finishOpening(online: Bool) {
+        guard connection == .checking, !expired else { return }
+        if online {
+            connection = .ready
+            for change in store.pending { start(change) }
+        } else {
+            connection = .offline
+            if store.pending.contains(where: { !$0.undoRequested }) {
+                failure = "Your changes weren’t sent. Reconnect and try again."
+            }
+            store = MailStore(inbox: store.inbox)
+            recentTrash.removeAll()
+            loadState = .ready
         }
     }
 

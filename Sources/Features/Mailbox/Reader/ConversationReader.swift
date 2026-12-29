@@ -189,7 +189,7 @@ private struct UnsubscribeButton: View {
             case .done: Label("Unsubscribed", systemImage: "checkmark").foregroundStyle(.secondary)
             case .pending: ProgressView("Unsubscribing…")
             case nil:
-                Button("Unsubscribe", systemImage: "envelope.badge.minus") {
+                Button {
                     guard mailbox.unsubscribe[offer] == nil else { return }
                     mailbox.unsubscribe[offer] = .pending
                     Task {
@@ -203,10 +203,12 @@ private struct UnsubscribeButton: View {
                             else { refusal = "Check your connection and try again." }
                         }
                     }
+                } label: {
+                    Label("Unsubscribe", systemImage: "envelope.badge.minus").foregroundStyle(Color.primary)
                 }
+                .buttonStyle(.bordered)
             }
         }
-        .font(.subheadline.weight(.medium))
         .alert("Couldn’t Unsubscribe", isPresented: Binding(
             get: { refusal != nil }, set: { if !$0 { refusal = nil } }
         )) { Button("OK") {} } message: { Text(refusal ?? "") }

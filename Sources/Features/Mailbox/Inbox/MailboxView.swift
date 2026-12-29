@@ -19,8 +19,8 @@ public struct MailboxView: View {
             if phase == .signingOut {
                 ProgressView("Signing Out…")
             } else if let mailbox {
-                Inbox(mailbox: mailbox, connected: phase == .ready, disconnect: signOut)
-                    .id(mailbox.client.cache)
+                Inbox(mailbox: mailbox, disconnect: signOut)
+                    .id(ObjectIdentifier(mailbox))
                     .safeAreaInset(edge: .bottom) {
                         if phase == .offline {
                             HStack {
@@ -104,19 +104,25 @@ public struct MailboxView: View {
     private func restore() async {
         do {
             let client = try await MailroomClient.restore { saved in
-                guard let page = cache?.page(origin: saved.origin, member: saved.cache), !page.rows.isEmpty else { return }
+                guard !Task.isCancelled, let page = cache?.page(origin: saved.origin, member: saved.cache),
+                      !page.rows.isEmpty else { return }
                 mailbox = Mailbox(client: saved, cache: cache, page: page)
             }
             try Task.checkCancellation()
             if let client {
-                mailbox = mailbox ?? Mailbox(client: client, cache: cache)
+                if let mailbox { mailbox.finishOpening(online: true) }
+                else { mailbox = Mailbox(client: client, cache: cache) }
             } else {
                 cache?.clear()
                 mailbox = nil
             }
         } catch {
             guard !Task.isCancelled else { return }
-            guard isSessionFailure(error) else { phase = .offline; return }
+            guard isSessionFailure(error) else {
+                mailbox?.finishOpening(online: false)
+                phase = .offline
+                return
+            }
             cache?.clear()
             mailbox = nil
         }

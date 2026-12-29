@@ -32,13 +32,19 @@ struct Correspondent: View {
     let client: MailroomClient?
     let avatar: String?
     @Environment(AvatarStore.self) private var store
-    @State private var portrait: UIImage?
+    @State private var portrait: (key: String, image: UIImage)?
     @ScaledMetric var diameter: CGFloat = 44
+
+    private var picture: UIImage? {
+        guard let avatar else { return nil }
+        if let portrait, portrait.key == avatar { return portrait.image }
+        return store.cached(avatar)
+    }
 
     var body: some View {
         Group {
-            if let portrait {
-                Image(uiImage: portrait)
+            if let picture {
+                Image(uiImage: picture)
                     .resizable()
                     .scaledToFill()
                     // Some site icons draw their mark with transparent space.
@@ -59,10 +65,9 @@ struct Correspondent: View {
         }
         .accessibilityHidden(true)
         .task(id: client == nil ? nil : avatar) {
-            portrait = nil
-            guard let avatar, let client else { return }
-            let picture = await store.picture(for: avatar, client: client)
-            if !Task.isCancelled { portrait = picture }
+            guard let avatar, let client, let image = await store.picture(for: avatar, client: client),
+                  !Task.isCancelled else { return }
+            portrait = (avatar, image)
         }
     }
 }

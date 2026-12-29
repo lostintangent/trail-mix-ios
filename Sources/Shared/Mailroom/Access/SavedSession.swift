@@ -104,8 +104,10 @@ extension MailroomClient {
             let client = Self(resuming: grant, cache: session.cache)
             await preview(client)
             #if DEBUG && targetEnvironment(simulator)
-            if client.origin == SessionKeychain.testOrigin && UserDefaults.standard.bool(forKey: "TestOffline") {
-                throw URLError(.notConnectedToInternet)
+            if client.origin == SessionKeychain.testOrigin {
+                let delay = UserDefaults.standard.integer(forKey: "TestVerificationDelay")
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+                if UserDefaults.standard.bool(forKey: "TestOffline") { throw URLError(.notConnectedToInternet) }
             }
             #endif
             try await client.verifyIdentity()

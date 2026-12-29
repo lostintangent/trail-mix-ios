@@ -5,6 +5,49 @@ import Testing
 
 #if DEBUG
 @Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
+func launchGesturesStayLocalUntilTheSavedMailroomIsConfirmed() async throws {
+    let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
+    let client = try await MailroomClient(localDemoPort: port)
+    let sample = try SampleMailbox.load()
+    let rows = sample.threads.map { InboxItem.conversation($0.summary) }
+    let page = InboxPage(accounts: sample.accounts, folders: [], rows: rows)
+    let unread = rows.first(where: \.isUnread)
+    let row = try #require(unread)
+    let mailbox = Mailbox(client: client, page: page)
+    mailbox.perform(.trash, on: [row])
+    #expect(!mailbox.items.contains { $0.id == row.id })
+    let deletion = try #require(mailbox.undoableTrash)
+    #expect(deletion.work == nil)
+    mailbox.undoTrash(deletion)
+    #expect(mailbox.items.map(\.id) == rows.map(\.id))
+    #expect(mailbox.store.pending.isEmpty)
+    mailbox.finishOpening(online: true)
+    #expect(deletion.work == nil)
+
+    let offline = Mailbox(client: client, page: page)
+    offline.scope.unread = true
+    offline.openConversation(row.id)
+    let read = try #require(offline.store.pending.first)
+    #expect(read.opening == nil && read.work == nil)
+    #expect(!offline.items.contains { $0.id == row.id })
+    offline.scope = MailScope(folder: .sent)
+    offline.finishOpening(online: false)
+    #expect(offline.scope == MailScope())
+    #expect(offline.store.pending.isEmpty)
+    #expect(offline.items.map(\.id) == rows.map(\.id))
+    #expect(offline.failure != nil)
+    #expect(!offline.perform(.archive, on: [row]))
+
+    let reset = Mailbox(client: client, page: page)
+    reset.perform(.trash, on: [row])
+    let change = try #require(reset.undoableTrash)
+    reset.expire()
+    reset.finishOpening(online: true)
+    #expect(change.work == nil)
+    #expect(reset.store.pending.isEmpty && reset.items.isEmpty && reset.undoableTrash == nil)
+}
+
+@Test(.enabled(if: UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? "") != nil))
 func openingReadsOnceEvenIfTheUnreadFilterHidesTheSelection() async throws {
     let port = try #require(UInt16(ProcessInfo.processInfo.environment["TRAIL_MIX_DEMO"] ?? ""))
     let client = try await MailroomClient(localDemoPort: port)

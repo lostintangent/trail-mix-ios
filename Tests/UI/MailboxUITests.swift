@@ -238,15 +238,57 @@ final class MailboxUITests: XCTestCase {
         XCTAssertTrue(unread.exists)
     }
 
-    func testSavedInboxIsReadOnlyUntilReconnected() async throws {
+    func testSavedInboxRespondsBeforeVerificationAndKeepsTheChosenFolder() async throws {
+        let app = try await openDemo()
+        let read = app.descendants(matching: .any)["conversation.Lunch Thursday?"].firstMatch
+        let unread = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        capture("Before cold launch")
+        app.terminate()
+        app.launchArguments += ["-TestVerificationDelay", "20"]
+        app.launch()
+        XCTAssertTrue(unread.waitForExistence(timeout: 4))
+        capture("Cold launch")
+        let filter = app.buttons["Filter Unread"].firstMatch
+        filter.tap()
+        XCTAssertFalse(read.exists)
+        XCTAssertTrue(unread.exists)
+        filter.tap()
+        XCTAssertTrue(read.exists)
+        let edit = app.buttons["Edit"].firstMatch
+        edit.tap()
+        unread.tap()
+        XCTAssertTrue(app.buttons["Trash"].firstMatch.isEnabled)
+        capture("Cold selection")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Mailboxes"].firstMatch.tap()
+        app.buttons["Sent"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Loading Mail…"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(unread.exists)
+        XCTAssertTrue(edit.wait(for: \.isEnabled, toEqual: true, timeout: 23))
+        XCTAssertTrue(app.staticTexts["Sent"].firstMatch.exists)
+        capture("Sent after launch")
+    }
+
+    func testFailedConnectionRestoresALaunchSwipeAndKeepsTheSavedInbox() async throws {
         let app = try await openDemo()
         let row = app.descendants(matching: .any)["conversation.Q4 planning"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         app.terminate()
         let arguments = app.launchArguments
-        app.launchArguments += ["-TestOffline", "YES"]
+        app.launchArguments += ["-TestVerificationDelay", "10", "-TestOffline", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["Try Again"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertTrue(app.buttons["undoTrash"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(row.exists)
+        capture("Deleted before verification")
+        let failure = app.alerts["Couldn’t Update Mail"].firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 12))
+        failure.buttons["OK"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Try Again"].firstMatch.waitForExistence(timeout: 4))
         XCTAssertTrue(row.exists)
         XCTAssertFalse(app.buttons["Edit"].firstMatch.isEnabled)
         row.tap()
@@ -254,13 +296,13 @@ final class MailboxUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Reply"].firstMatch.exists)
         capture("Saved Inbox")
         app.terminate()
-        app.launchArguments = arguments
+        app.launchArguments = arguments + ["-TestVerificationDelay", "6"]
         app.launch()
         XCTAssertTrue(app.buttons["Edit"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         XCTAssertTrue(row.exists)
         XCTAssertFalse(app.buttons["Try Again"].exists)
         row.tap()
-        XCTAssertTrue(app.buttons["Reply"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        XCTAssertTrue(app.buttons["Reply"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 12))
         capture("Reconnected")
         goBack(app)
         markUnread(row, in: app)

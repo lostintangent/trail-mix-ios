@@ -1,5 +1,5 @@
 import Foundation
-import Mailroom
+@testable import Mailroom
 import Testing
 @testable import Mailbox
 
@@ -145,6 +145,42 @@ struct SampleMailbox: Decodable {
     #expect(restored.accounts.map(\.id) == fixture.accounts.map(\.id))
     disk.clear()
     #expect(try InboxCache(at: url).page(origin: origin, member: "member") == nil)
+}
+
+@Test func onlyThumbnailsForTheCurrentInboxAndMemberSurviveRelaunch() throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appending(path: "Inbox.store")
+    let origin = try #require(URL(string: "https://mail.example"))
+    let other = try #require(URL(string: "https://other.example"))
+    let key = String(repeating: "a", count: 64)
+    let bytes = Data([1, 2, 3])
+    let row = ConversationSummary(id: "one", account: "work", subject: "", senders: [], recipients: [],
+                                  preview: "", date: .now, count: 1, unread: 1, flagged: false,
+                                  hasAttachments: false, avatar: key)
+    let page = InboxPage(accounts: [], folders: [], rows: [.conversation(row)])
+    do {
+        let cache = try InboxCache(at: url)
+        cache.save(page, origin: origin, member: "first")
+        cache.saveThumbnail(bytes, for: key, origin: origin, member: "first")
+    }
+    let cache = try InboxCache(at: url)
+    _ = try #require(cache.page(origin: origin, member: "first"))
+    #expect(cache.thumbnail(key, origin: origin, member: "first") == bytes)
+    #expect(cache.thumbnail(key, origin: other, member: "first") == nil)
+    #expect(cache.thumbnail(key, origin: origin, member: "second") == nil)
+    cache.save(InboxPage(accounts: [], folders: [], rows: []), origin: origin, member: "first")
+    cache.saveThumbnail(bytes, for: key, origin: origin, member: "first")
+    cache.save(page, origin: origin, member: "first")
+    #expect(cache.thumbnail(key, origin: origin, member: "first") == nil)
+    cache.saveThumbnail(bytes, for: key, origin: origin, member: "first")
+    cache.save(page, origin: origin, member: "second")
+    cache.saveThumbnail(bytes, for: key, origin: origin, member: "first")
+    #expect(cache.thumbnail(key, origin: origin, member: "second") == nil)
+    cache.clear()
+    cache.saveThumbnail(bytes, for: key, origin: origin, member: "second")
+    #expect(try InboxCache(at: url).page(origin: origin, member: "second") == nil)
 }
 
 @Test func changesProjectOverRefetchesAndUndoReturnsOnlyTheOriginalRows() throws {

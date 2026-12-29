@@ -5,13 +5,13 @@ import SwiftUI
 
 struct Inbox: View {
     @Bindable var mailbox: Mailbox
-    let connected: Bool
+    private var connected: Bool { mailbox.connection == .ready }
+    private var offline: Bool { mailbox.connection == .offline }
     let disconnect: () -> Void
     @Query private var records: [Draft]
     private var drafts: [Draft] { records.filter { $0.handoff == nil } }
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scene
-    @State private var avatars = AvatarStore()
     private var selected: String? { mailbox.store.selected?.id }
     @State private var column: NavigationSplitViewColumn = .sidebar
     @State private var originalScope: MailScope?
@@ -23,9 +23,8 @@ struct Inbox: View {
     @State private var searchPresented = false
     @State private var pendingArea: SearchArea?
 
-    init(mailbox: Mailbox, connected: Bool, disconnect: @escaping () -> Void) {
+    init(mailbox: Mailbox, disconnect: @escaping () -> Void) {
         self.mailbox = mailbox
-        self.connected = connected
         self.disconnect = disconnect
         _records = Query(Draft.matching(origin: mailbox.client.origin.absoluteString, cache: mailbox.client.cache))
     }
@@ -69,8 +68,7 @@ struct Inbox: View {
     var body: some View {
         let marks = SearchMarks(mailbox.scope.search)
         NavigationSplitView(preferredCompactColumn: $column) {
-            // List can select even a plain text row in a split view. The saved page is read-only.
-            List(selection: connected ? selection : nil) {
+            List(selection: offline ? nil : selection) {
                 ForEach(mailbox.items) { row in
                     item(row, marks: marks).listRowInsets(.vertical, 9)
                 }
@@ -101,7 +99,7 @@ struct Inbox: View {
             .scrollBounceBehavior(.always, axes: .vertical)
             .overlay { if mailbox.items.isEmpty { emptyState.allowsHitTesting(false) } }
             .searchable(
-                text: connected ? searchText : .constant(""),
+                text: offline ? .constant("") : searchText,
                 isPresented: $searchPresented,
                 placement: .toolbar,
                 prompt: searchArea.wrappedValue == .allMail ? "Search All Mail" : "Search \(mailbox.scope.folder.rawValue)"
@@ -124,10 +122,12 @@ struct Inbox: View {
             .onChange(of: editMode) { checked.removeAll() }
             .onChange(of: mailbox.items.map(\.id)) { _, ids in checked.formIntersection(ids) }
             .navigationDestination(isPresented: $showingDrafts) {
-                DraftList(drafts: drafts, open: { composer = $0 }) { draft in
-                    do { try draft.discard() }
-                    catch { mailbox.failure = "Couldn’t delete the draft. Try again." }
-                }
+                if connected {
+                    DraftList(drafts: drafts, open: { composer = $0 }) { draft in
+                        do { try draft.discard() }
+                        catch { mailbox.failure = "Couldn’t delete the draft. Try again." }
+                    }
+                } else { ProgressView() }
             }
         } detail: {
             if connected, let selected, !mailbox.expired {
@@ -137,6 +137,8 @@ struct Inbox: View {
                     close: closeReader
                 )
                 .id(selected)
+            } else if selected != nil && !offline {
+                ProgressView()
             } else {
                 ContentUnavailableView("Select a Conversation", systemImage: "envelope.open")
             }
@@ -156,19 +158,30 @@ struct Inbox: View {
         .onChange(of: column) {
             if width == .compact && column == .sidebar { mailbox.store.selected = nil }
         }
-        .task(id: connected ? mailbox.scope : nil) {
-            guard connected else { return }
+        .onChange(of: mailbox.scope) {
             closeReader()
             editMode = .inactive
-            await mailbox.changeScope()
+        }
+        .onChange(of: offline) {
+            guard offline else { return }
+            closeReader()
+            editMode = .inactive
+            pendingTrash = []
+            searchPresented = false
+            showingDrafts = false
+            composer = nil
+        }
+        .task(id: connected ? mailbox.scope : nil) {
+            if connected { await mailbox.changeScope() }
         }
         .task(id: connected ? scene : nil) {
             if connected && scene == .active { await mailbox.watch() }
         }
         .sheet(item: $composer) { draft in
-            Composer(draft: draft, mailbox: mailbox)
+            if connected { Composer(draft: draft, mailbox: mailbox) }
+            else { ProgressView() }
         }
-        .environment(avatars)
+        .environment(mailbox.avatars)
         .alert("Sign In Again", isPresented: .constant(mailbox.expired && composer == nil)) {
             Button("Close Mailbox", action: disconnect)
         } message: {
@@ -219,7 +232,7 @@ struct Inbox: View {
                     client: connected ? mailbox.client : nil,
                     hasDraft: existingReply(summary.id) != nil)
                 Group {
-                    if !connected {
+                    if offline {
                         label
                     } else if editMode.isEditing {
                         label.tag(row.id)
@@ -236,7 +249,7 @@ struct Inbox: View {
         case .bundle(let bundle):
             let label = BundleRow(bundle: bundle)
             Group {
-                if !connected {
+                if offline {
                     label
                 } else if editMode.isEditing {
                     label.tag(row.id)
@@ -304,14 +317,14 @@ struct Inbox: View {
             .axisBehavior(.horizontalOnly)
         } else {
             ToolbarItem(placement: .topBarLeading) {
-                EditButton().disabled(!connected || (!editMode.isEditing && mailbox.items.isEmpty))
+                EditButton().disabled(offline || (!editMode.isEditing && mailbox.items.isEmpty))
             }
             .axisBehavior(.horizontalOnly)
             if editMode.isEditing {
                 ToolbarItem(placement: .topBarTrailing) { selectAll }
                     .axisBehavior(.horizontalOnly)
             } else {
-                ToolbarItemGroup(placement: .primaryAction) { listControls.disabled(!connected) }
+                ToolbarItemGroup(placement: .primaryAction) { listControls.disabled(offline) }
                     .axisBehavior(.verticalPreferred)
             }
         }
@@ -343,7 +356,7 @@ struct Inbox: View {
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     Button("Compose", systemImage: "square.and.pencil") { compose(nil, all: false) }
-                        .disabled(!connected || mailbox.accounts.isEmpty)
+                        .disabled(offline || mailbox.accounts.isEmpty)
                 }
             }
         }
