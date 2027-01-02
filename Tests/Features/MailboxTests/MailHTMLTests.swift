@@ -133,6 +133,65 @@ func aLongHeadlineWrapsWithoutShrinkingTheDigest(width: Int) async throws {
     }
 }
 
+@Test(arguments: [322, 390, 768])
+func receiptWrapsBeforeScaling(width: Int) async throws {
+    let html = """
+        <table width="600" style="width:600px;min-width:600px;font:16px Arial" cellspacing="0" cellpadding="8">
+          <tr><td colspan="3" align="center">North Bay Park</td></tr>
+          <tr><td width="38%">Thanks for booking with us!</td>
+              <td width="26%">Alex Rivera</td><td width="36%">$28.00<br>Paid in full</td></tr>
+        </table>
+        """
+    let (view, _) = try await message(html, width: width)
+    let result = try await inspect(view, """
+        const table = doc.querySelector('table');
+        const payment = table.rows[1].cells[2];
+        return {frame: frame.clientWidth, table: table.offsetWidth, right: payment.getBoundingClientRect().right,
+                clipped: payment.scrollWidth - payment.clientWidth, content: doc.documentElement.scrollWidth,
+                sheet: document.querySelector('main').scrollWidth};
+        """)
+    let sizes = try #require(result as? [String: Double])
+    #expect(sizes["frame"] == Double(width))
+    #expect(sizes["table"] == Double(min(width, 600)))
+    let right = try #require(sizes["right"])
+    #expect(right.rounded() <= Double(width))
+    #expect(sizes["clipped"] == 0)
+    #expect(sizes["content"] == Double(width))
+    #expect(sizes["sheet"] == Double(width))
+}
+
+@Test(arguments: ["", "min-width:600px;"])
+func fixedColumnsScaleWithoutClippingBalances(minimum: String) async throws {
+    let html = """
+        <table width="100%" cellspacing="0" cellpadding="0"><tr><td style="padding:0 32px">
+          <table width="600" style="width:600px;\(minimum)table-layout:fixed;font:14px Arial" cellspacing="0" cellpadding="8">
+            <tr><th>Date</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr>
+            <tr><td>Dec 15</td><td>Opening balance</td><td></td><td></td><td style="white-space:nowrap">$1,200.00</td></tr>
+          </table>
+        </td></tr></table>
+        """
+    for width in [280, 322, 390, 768] {
+        let (view, _) = try await message(html, width: width)
+        let result = try await inspect(view, """
+            const table = doc.querySelector('table table');
+            return {table: table.offsetWidth, scale: frame.getBoundingClientRect().width / frame.offsetWidth,
+                    inset: parseFloat(doc.defaultView.getComputedStyle(table.parentElement).paddingLeft),
+                    sheet: document.querySelector('main').scrollWidth,
+                    overflow: doc.documentElement.scrollWidth - frame.clientWidth,
+                    clipped: [...table.querySelectorAll('th,td')].filter(cell => cell.scrollWidth > cell.clientWidth).length};
+            """)
+        let sizes = try #require(result as? [String: Double])
+        #expect(sizes["table"] == 600)
+        #expect(sizes["inset"] == (width < 600 ? 12 : 32))
+        // A phone keeps both 12px insets even when the frame widens past 600px to measure the table.
+        let scale = max(0.5, min(1, Double(width) / 624))
+        #expect(abs(try #require(sizes["scale"]) - scale) < 0.001)
+        #expect(sizes["sheet"] == Double(max(width, 312)))
+        #expect(sizes["overflow"] == 0)
+        #expect(sizes["clipped"] == 0)
+    }
+}
+
 @Test func frameAllowsOnlyImageHandlesNamedForThisMessage() async throws {
     var requested: [String] = []
     let (view, _) = try await message(#"<img src="cid:logo"><img src="https://example.org/held.png">"#) { source in

@@ -1088,6 +1088,57 @@ final class MailboxUITests: XCTestCase {
         XCTAssertEqual(message.value as? String, "Meet at the north gate.")
     }
 
+    #if targetEnvironment(simulator)
+    func testFoldingKeepsTheConversationAndReply() async throws {
+        // The 27.2 Duo simulator exposes a hinge but rejects reading its angle.
+        guard #available(iOS 27.3, *), let hinge = XCUIDevice.shared.hinge else {
+            throw XCTSkip("Requires the iPhone Duo simulator on iOS 27.3 or later.")
+        }
+        let initial = hinge.angle
+        defer { hinge.angle = initial }
+        hinge.angle = 0
+        let app = try await openDemo()
+        let cover = app.frame
+        let row = app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Durable Object approach")).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+
+        hinge.angle = .pi
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(body.isHittable)
+        let open = app.frame
+        XCTAssertNotEqual(open, cover)
+        capture("Open conversation")
+        app.buttons["Reply"].firstMatch.tap()
+        let message = app.textViews["messageBody"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        message.tap()
+        let text = "I agree with the plan."
+        message.typeText(text)
+
+        hinge.angle = 0
+        XCTAssertTrue(app.wait(for: \.frame, toEqual: cover, timeout: 6))
+        XCTAssertEqual(message.value as? String, text)
+        capture("Folded reply")
+        message.typeText(" Thanks!")
+        hinge.angle = .pi
+        XCTAssertTrue(app.wait(for: \.frame, toEqual: open, timeout: 6))
+        XCTAssertEqual(message.value as? String, text + " Thanks!")
+        capture("Unfolded reply")
+        app.buttons["Close"].firstMatch.tap()
+        app.buttons["Delete Draft"].firstMatch.tap()
+        XCTAssertTrue(body.wait(for: \.isHittable, toEqual: true, timeout: 6))
+
+        hinge.angle = 0
+        XCTAssertTrue(app.wait(for: \.frame, toEqual: cover, timeout: 6))
+        XCTAssertTrue(body.isHittable)
+        XCTAssertFalse(row.exists && row.isHittable)
+        capture("Folded conversation")
+    }
+    #endif
+
     func testReplySurvivesTerminationBeforeClosingComposer() async throws {
         let app = try await openDemo()
         let row = app.descendants(matching: .any)["conversation.Workers migration plan"].firstMatch

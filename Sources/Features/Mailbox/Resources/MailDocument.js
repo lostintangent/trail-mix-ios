@@ -29,6 +29,7 @@ window.showMail = () => {
     const root = doc.documentElement;
 
     // As on the web, stop shrinking at half size and let the reader pan the remainder.
+    const minScale = 0.5;
     const box = document.body;
     const sheet = frame.parentElement;
     let pending = 0;
@@ -36,12 +37,14 @@ window.showMail = () => {
         pending = 0;
         const available = box.clientWidth;
         if (!available) return;
+        // Keep phone layout while measuring the message in a wider frame.
+        WebReader.markNarrow(root, available);
         frame.style.width = available + 'px';
         const natural = root.scrollWidth;
         let scale = 1;
         if (natural > available + 1) {
             frame.style.width = natural + 'px';
-            if (root.scrollWidth <= natural + 1) scale = Math.max(0.5, available / natural);
+            if (root.scrollWidth <= natural + 1) scale = Math.max(minScale, available / natural);
             else frame.style.width = available + 'px';
         }
         const height = () => Math.ceil(root.getBoundingClientRect().height);
@@ -49,7 +52,8 @@ window.showMail = () => {
         frame.style.height = measured + 'px';
         if (height() > measured) frame.style.height = Math.min(measured, screen.height) + 'px';
         frame.style.transform = 'scale(' + scale + ')';
-        sheet.style.width = Math.ceil(frame.offsetWidth * scale) + 'px';
+        // Multiplying the scale back can add a pixel of horizontal scrolling.
+        sheet.style.width = scale < 1 ? Math.max(available, Math.ceil(natural * minScale)) + 'px' : '';
         sheet.style.height = Math.ceil(frame.offsetHeight * scale) + 'px';
         window.webkit?.messageHandlers?.layout?.postMessage(sheet.offsetHeight);
     }
